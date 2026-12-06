@@ -188,6 +188,10 @@ class AdbDevice:
         m = re.search(r"\s([A-Za-z0-9_.]+)/", out)
         return m.group(1) if m else None
 
+    def keyboard_shown(self) -> bool:
+        out = self.shell("dumpsys input_method | grep -E 'mInputShown=|isInputShown' | head -n 2")
+        return "mInputShown=true" in out or "isInputShown=true" in out
+
     def keyguard_showing(self) -> bool:
         out = self.shell("dumpsys window | grep -E 'isKeyguardShowing|mShowingLockscreen|mDreamingLockscreen' | head -n 3")
         return bool(re.search(r"(isKeyguardShowing|mShowingLockscreen)=true", out))
@@ -243,15 +247,13 @@ class AdbDevice:
             "(agent-device android/ime-helper)."
         )
 
-    def _ime_bound(self) -> bool:
-        out = self.shell("dumpsys input_method | grep -E 'mCurId=|mHaveConnection'")
-        return f"mCurId={IME_HELPER_SERVICE}" in out and "mHaveConnection=true" in out
-
     def _ime_type(self, text: str) -> None:
-        """Switch to the helper IME, wait until it is bound to the focused field, broadcast, then restore.
+        """Switch to the helper IME, broadcast until it commits, then restore the previous IME.
 
-        Broadcasting right after `ime set` silently drops the text: the receiver is registered by the IME
-        service, which is not bound yet (observed on API 35 emulator: result=0 vs result=1 data=utf16=N).
+        The helper's receiver lives in the IME process, so right after `ime set` there is no receiver yet
+        (am broadcast result=0) or no input connection (result=3). Retry on those; result=1 = committed.
+        dumpsys field names differ across Android versions (API 35 mHaveConnection vs API 36
+        hasMainConnection), so binding state is read from the helper's own result code instead.
         """
         import time
 
@@ -261,15 +263,18 @@ class AdbDevice:
             self.shell(f"ime enable {IME_HELPER_SERVICE}")
             self.shell(f"ime set {IME_HELPER_SERVICE}")
         try:
-            deadline = time.monotonic() + 4.0
-            while not self._ime_bound():
-                if time.monotonic() > deadline:
-                    raise AdbError("IME helper did not bind to a focused text field within 4s (is a field focused?)")
-                time.sleep(0.15)
             b64 = base64.b64encode(text.encode("utf-8")).decode("ascii")
-            res = self.shell(f"am broadcast -p {IME_HELPER_PACKAGE} -a {IME_ACTION_TEXT} --es text {b64}")
-            if "result=1" not in res:
-                raise AdbError(f"IME helper rejected text: {res.strip()}")
+            deadline = time.monotonic() + 5.0
+            while True:
+                res = self.shell(f"am broadcast -p {IME_HELPER_PACKAGE} -a {IME_ACTION_TEXT} --es text {b64}")
+                m = re.search(r"result=(\d+)", res)
+                code = int(m.group(1)) if m else -1
+                if code == 1:
+                    break
+                if code not in (0, 3) or time.monotonic() > deadline:
+                    reason = {0: "IME not bound", 3: "no focused text field"}.get(code, res.strip())
+                    raise AdbError(f"IME helper could not type (result={code}: {reason})")
+                time.sleep(0.25)
         finally:
             if switched and current and current != "null":
                 time.sleep(0.2)

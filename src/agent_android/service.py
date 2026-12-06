@@ -206,6 +206,14 @@ class AndroidSession:
         else:
             x1, y1, x2, y2 = (int(v) for v in direction_or_coords.split(","))
         if self._gate("swipe", {"from": [x1, y1], "to": [x2, y2], "duration_ms": duration_ms}):
+            # A swipe across an open soft keyboard becomes keystrokes (observed on Samsung Keyboard:
+            # gesture typing filled a search box with ⁵⁶⅚ㅆ…). Hide the keyboard first.
+            try:
+                if self.dev.keyboard_shown():
+                    self.dev.key("back")
+                    time.sleep(0.4)
+            except Exception:
+                pass
             self.dev.swipe(x1, y1, x2, y2, duration_ms)
         return {"ok": True, "action": "swipe", "from": [x1, y1], "to": [x2, y2], "dry_run": self.policy.dry_run}
 
