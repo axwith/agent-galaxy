@@ -66,6 +66,61 @@ def list_devices() -> list[DeviceInfo]:
     return devices
 
 
+def _hw_serial(transport_serial: str) -> str:
+    try:
+        # `adb get-serialno` echoes the transport name over Wi-Fi; the hardware serial is a system prop.
+        hw = _run([adb_path(), "-s", transport_serial, "shell", "getprop ro.serialno"], timeout=5.0).decode().strip()
+        return hw or transport_serial
+    except AdbError:
+        return transport_serial
+
+
+def pick_default_serial() -> str:
+    """Choose a device when none is given.
+
+    One phone often shows up twice over Wi-Fi (`ip:port` and the mDNS `adb-XXXX._adb-tls-connect` name);
+    those collapse by hardware serial. Physical devices win over emulators.
+    """
+    online = [d for d in list_devices() if d.state == "device"]
+    if not online:
+        connect_paired_devices()
+        online = [d for d in list_devices() if d.state == "device"]
+    if not online:
+        raise AdbError("no Android device connected. USB: plug in and allow debugging. "
+                       "Wi-Fi: `agent-android connect` (after a one-time `adb pair`).")
+    groups: dict[str, list[DeviceInfo]] = {}
+    for d in online:
+        groups.setdefault(_hw_serial(d.serial), []).append(d)
+    physical = {k: v for k, v in groups.items() if not all(d.transport == "emulator" for d in v)}
+    pool = physical or groups
+    if len(pool) > 1:
+        raise AdbError(f"multiple devices connected, pass --serial: {[v[0].serial for v in pool.values()]}")
+    candidates = next(iter(pool.values()))
+    # prefer plain ip:port / usb over the mDNS alias (shorter, stable within a session)
+    candidates.sort(key=lambda d: ("._adb-tls-connect" in d.serial, d.serial))
+    return candidates[0].serial
+
+
+def connect_paired_devices() -> list[str]:
+    """Reconnect to already-paired phones via mDNS (wireless debugging port changes on every toggle/reboot)."""
+    try:
+        out = _run([adb_path(), "mdns", "services"], timeout=10.0).decode("utf-8", "replace")
+    except AdbError:
+        return []
+    connected = []
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) >= 3 and parts[1].startswith("_adb-tls-connect"):
+            addr = parts[2]
+            try:
+                res = _run([adb_path(), "connect", addr], timeout=10.0).decode().strip()
+                if "connected" in res:
+                    connected.append(addr)
+            except AdbError:
+                pass
+    return connected
+
+
 _KEYCODES = {
     "home": "KEYCODE_HOME",
     "back": "KEYCODE_BACK",
@@ -103,12 +158,7 @@ class AdbDevice:
         if serial is None:
             serial = os.environ.get("ANDROID_SERIAL") or None
         if serial is None:
-            online = [d for d in list_devices() if d.state == "device"]
-            if not online:
-                raise AdbError("no Android device connected (adb devices is empty). Connect USB or `adb connect <ip:port>`.")
-            if len(online) > 1:
-                raise AdbError(f"multiple devices connected, pass --serial: {[d.serial for d in online]}")
-            serial = online[0].serial
+            serial = pick_default_serial()
         self.serial = serial
 
     # --- raw -------------------------------------------------------------

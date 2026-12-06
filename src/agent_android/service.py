@@ -77,10 +77,19 @@ class AndroidSession:
 
         if mode in ("tree", "auto"):
             t = time.perf_counter()
-            try:
-                tree_els = parse_tree(capture_xml(self.dev), screen_w=width, screen_h=height)
-            except Exception as exc:  # tree can fail on secure/animating windows; vision still works
-                notes.append(f"tree capture failed: {exc}")
+            for attempt in range(3):
+                try:
+                    tree_els = parse_tree(capture_xml(self.dev), screen_w=width, screen_h=height)
+                except Exception as exc:  # tree can fail on secure/animating windows; vision still works
+                    notes.append(f"tree capture failed: {exc}")
+                    break
+                # The tree takes ~2-3s; if the screen moved meanwhile, screenshot and tree disagree.
+                png2 = self.dev.screencap_png()
+                if hashlib.sha256(png2).hexdigest() == sha:
+                    break
+                png, sha = png2, hashlib.sha256(png2).hexdigest()
+                shot.write_bytes(png)
+                notes.append(f"screen changed during tree capture; retried ({attempt + 1})")
             timings["tree_ms"] = round((time.perf_counter() - t) * 1000, 1)
 
         if mode in ("vision", "auto"):
@@ -112,10 +121,16 @@ class AndroidSession:
             som_path = draw_som_markup(shot, elements, shot.with_name(f"{shot.stem}_som.png"))
 
         fg = None
+        locked = screen_on = None
         try:
             fg = self.dev.foreground_package()
+            locked = self.dev.keyguard_showing()
+            screen_on = self.dev.screen_on()
         except Exception:
             pass
+        if locked or screen_on is False:
+            notes.insert(0, "DEVICE LOCKED or SCREEN OFF: this capture shows the lock/AOD screen, not the app. "
+                            "Ask the human to unlock (wait-auth).")
 
         record = {
             "observation_id": f"obs-{stamp}-{sha[:8]}",
@@ -125,6 +140,8 @@ class AndroidSession:
             "image_sha256": sha,
             "geometry": {"width": width, "height": height},
             "foreground_package": fg,
+            "locked": locked,
+            "screen_on": screen_on,
             "mode": mode,
             "elements": [e.to_dict() for e in elements],
             "coverage": tree_coverage_gap(tree_els, vision_els) if vision_els else None,
@@ -208,7 +225,13 @@ class AndroidSession:
 
     def launch(self, package: str, *, confirm_risky: bool = False) -> dict[str, Any]:
         # Gate on the *target* package too, so a banking app cannot be opened then driven.
-        self.policy.check_action("launch_app", {"package": package}, foreground_package=package, confirm_risky=confirm_risky)
+        locked = False
+        try:
+            locked = self.dev.keyguard_showing()
+        except Exception:
+            pass
+        self.policy.check_action("launch_app", {"package": package}, foreground_package=package,
+                                 keyguard_showing=locked, confirm_risky=confirm_risky)
         if not self.policy.dry_run:
             self.dev.launch(package)
         return {"ok": True, "action": "launch_app", "package": package, "dry_run": self.policy.dry_run}

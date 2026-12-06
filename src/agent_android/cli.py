@@ -55,6 +55,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser = _add  # type: ignore[method-assign]
 
     sub.add_parser("devices", help="list connected devices")
+    sub.add_parser("connect", help="reconnect paired Wi-Fi phones via mDNS")
     sub.add_parser("status", help="device + policy status")
     o = sub.add_parser("observe", help="screenshot + numbered UI elements")
     o.add_argument("--mode", choices=["auto", "tree", "vision", "none"], default="auto")
@@ -95,6 +96,11 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        if args.cmd == "connect":
+            from agent_android.adb import connect_paired_devices
+
+            _print({"connected": connect_paired_devices(), "devices": [d.to_dict() for d in list_devices()]}, True)
+            return 0
         if args.cmd == "devices":
             _print([d.to_dict() for d in list_devices()], True)
             return 0
