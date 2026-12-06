@@ -1,0 +1,256 @@
+"""High-level session: observe (tree + optional vision + SoM), ref resolution, gated actions."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Optional
+
+from agent_android.adb import AdbDevice
+from agent_android.elements import UiElement, normalize_ref, renumber
+from agent_android.fuse import fuse, tree_coverage_gap
+from agent_android.policy import ControlPolicy, ControlPolicyError
+from agent_android.tree import capture_xml, parse_tree
+
+
+def default_state_dir() -> Path:
+    explicit = os.environ.get("AGENT_ANDROID_STATE_DIR", "").strip()
+    if explicit:
+        return Path(explicit).expanduser()
+    base = os.environ.get("XDG_STATE_HOME", "").strip()
+    return (Path(base).expanduser() if base else Path.home() / ".local" / "state") / "agent-android"
+
+
+class AndroidSession:
+    def __init__(
+        self,
+        serial: Optional[str] = None,
+        *,
+        allow_control: bool = False,
+        dry_run: bool = False,
+        state_dir: Optional[Path] = None,
+    ) -> None:
+        self.state_dir = Path(state_dir) if state_dir else default_state_dir()
+        self.state_dir.mkdir(parents=True, exist_ok=True)
+        os.chmod(self.state_dir, 0o700)
+        self.policy = ControlPolicy.from_flags(allow_control=allow_control, dry_run=dry_run, state_dir=self.state_dir)
+        self._serial = serial
+        self._dev: Optional[AdbDevice] = None
+
+    @property
+    def dev(self) -> AdbDevice:
+        if self._dev is None:
+            self._dev = AdbDevice(self._serial)
+        return self._dev
+
+    @property
+    def _obs_file(self) -> Path:
+        return self.state_dir / f"observation-{self.dev.serial.replace(':', '_').replace('/', '_')}.json"
+
+    # --- observe --------------------------------------------------------
+    def observe(self, *, mode: str = "auto", som: bool = False, out_dir: Optional[Path] = None) -> dict[str, Any]:
+        """mode: tree | vision | auto (tree + vision fusion when vision extras are installed) | none."""
+        self.policy.check_action("observe")
+        t0 = time.perf_counter()
+        png = self.dev.screencap_png()
+        t_cap = time.perf_counter()
+        out_dir = Path(out_dir) if out_dir else self.state_dir / "captures"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        sha = hashlib.sha256(png).hexdigest()
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%f")[:-3]
+        shot = out_dir / f"{stamp}.png"
+        shot.write_bytes(png)
+
+        from PIL import Image
+
+        with Image.open(shot) as im:
+            width, height = im.size
+
+        timings: dict[str, float] = {"capture_ms": round((t_cap - t0) * 1000, 1)}
+        tree_els: list[UiElement] = []
+        vision_els: list[UiElement] = []
+        notes: list[str] = []
+
+        if mode in ("tree", "auto"):
+            t = time.perf_counter()
+            try:
+                tree_els = parse_tree(capture_xml(self.dev), screen_w=width, screen_h=height)
+            except Exception as exc:  # tree can fail on secure/animating windows; vision still works
+                notes.append(f"tree capture failed: {exc}")
+            timings["tree_ms"] = round((time.perf_counter() - t) * 1000, 1)
+
+        if mode in ("vision", "auto"):
+            from agent_android import vision
+
+            if vision.vision_packages_installed():
+                t = time.perf_counter()
+                try:
+                    vision_els = vision.extract_vision_elements(shot)
+                except Exception as exc:
+                    notes.append(f"vision failed: {exc}")
+                timings["vision_ms"] = round((time.perf_counter() - t) * 1000, 1)
+            elif mode == "vision":
+                raise RuntimeError("vision extras not installed: pip install 'agent-android[vision]'")
+            else:
+                notes.append("vision extras not installed; tree only")
+
+        if tree_els and vision_els:
+            elements = fuse(tree_els, vision_els, image_height=height)
+        elif tree_els:
+            elements = renumber(tree_els, height)
+        else:
+            elements = renumber(vision_els, height)
+
+        som_path = None
+        if som:
+            from agent_android.vision import draw_som_markup
+
+            som_path = draw_som_markup(shot, elements, shot.with_name(f"{shot.stem}_som.png"))
+
+        fg = None
+        try:
+            fg = self.dev.foreground_package()
+        except Exception:
+            pass
+
+        record = {
+            "observation_id": f"obs-{stamp}-{sha[:8]}",
+            "serial": self.dev.serial,
+            "screenshot_path": str(shot),
+            "som_path": som_path,
+            "image_sha256": sha,
+            "geometry": {"width": width, "height": height},
+            "foreground_package": fg,
+            "mode": mode,
+            "elements": [e.to_dict() for e in elements],
+            "coverage": tree_coverage_gap(tree_els, vision_els) if vision_els else None,
+            "timings": {**timings, "total_ms": round((time.perf_counter() - t0) * 1000, 1)},
+            "notes": notes,
+        }
+        self._obs_file.write_text(json.dumps(record, ensure_ascii=False))
+        return record
+
+    def last_observation(self) -> Optional[dict[str, Any]]:
+        try:
+            return json.loads(self._obs_file.read_text())
+        except (OSError, ValueError):
+            return None
+
+    # --- target resolution ---------------------------------------------
+    def resolve(self, target: str) -> tuple[int, int, Optional[str]]:
+        """Target forms: '@e4' / 'e4' / '0004' (from last observation), or 'x,y' pixels."""
+        raw = str(target).strip()
+        if "," in raw:
+            xs, ys = raw.split(",", 1)
+            return int(float(xs)), int(float(ys)), None
+        ref = normalize_ref(raw)
+        obs = self.last_observation()
+        if not obs:
+            raise ControlPolicyError("NO_OBSERVATION", "No observation yet; run observe first.")
+        for el in obs["elements"]:
+            if el["ref"] == ref:
+                return el["center"]["x"], el["center"]["y"], el.get("label")
+        raise ControlPolicyError("UNKNOWN_REF", f"{ref} not in last observation ({obs['observation_id']}).")
+
+    # --- actions --------------------------------------------------------
+    def _gate(self, action: str, params: dict[str, Any], *, confirm_risky: bool = False, label: Optional[str] = None) -> bool:
+        fg = None
+        locked = False
+        try:
+            fg = self.dev.foreground_package()
+            locked = self.dev.keyguard_showing()
+        except Exception:
+            pass
+        self.policy.check_target_label_risk(label, confirm_risky=confirm_risky)
+        reason = self.policy.check_action(action, params, foreground_package=fg, keyguard_showing=locked, confirm_risky=confirm_risky)
+        return reason != "dry_run_allowed"
+
+    def tap(self, target: str, *, confirm_risky: bool = False, long: bool = False) -> dict[str, Any]:
+        x, y, label = self.resolve(target)
+        action = "long_press" if long else "tap"
+        if self._gate(action, {"x": x, "y": y, "target": target}, confirm_risky=confirm_risky, label=label):
+            (self.dev.long_press if long else self.dev.tap)(x, y)
+        return {"ok": True, "action": action, "x": x, "y": y, "label": label, "dry_run": self.policy.dry_run}
+
+    def swipe(self, direction_or_coords: str, *, duration_ms: int = 350) -> dict[str, Any]:
+        w, h = self.dev.screen_size()
+        presets = {
+            "up": (w // 2, int(h * 0.75), w // 2, int(h * 0.25)),
+            "down": (w // 2, int(h * 0.25), w // 2, int(h * 0.75)),
+            "left": (int(w * 0.85), h // 2, int(w * 0.15), h // 2),
+            "right": (int(w * 0.15), h // 2, int(w * 0.85), h // 2),
+        }
+        if direction_or_coords in presets:
+            x1, y1, x2, y2 = presets[direction_or_coords]
+        else:
+            x1, y1, x2, y2 = (int(v) for v in direction_or_coords.split(","))
+        if self._gate("swipe", {"from": [x1, y1], "to": [x2, y2], "duration_ms": duration_ms}):
+            self.dev.swipe(x1, y1, x2, y2, duration_ms)
+        return {"ok": True, "action": "swipe", "from": [x1, y1], "to": [x2, y2], "dry_run": self.policy.dry_run}
+
+    def type_text(self, text: str, *, target: Optional[str] = None) -> dict[str, Any]:
+        if target:
+            self.tap(target)
+            time.sleep(0.3)
+        method = None
+        if self._gate("type_text", {"text": text}):
+            method = self.dev.type_text(text)
+        return {"ok": True, "action": "type_text", "length": len(text), "method": method, "dry_run": self.policy.dry_run}
+
+    def press_key(self, key: str) -> dict[str, Any]:
+        if self._gate("press_key", {"key": key}):
+            self.dev.key(key)
+        return {"ok": True, "action": "press_key", "key": key, "dry_run": self.policy.dry_run}
+
+    def launch(self, package: str, *, confirm_risky: bool = False) -> dict[str, Any]:
+        # Gate on the *target* package too, so a banking app cannot be opened then driven.
+        self.policy.check_action("launch_app", {"package": package}, foreground_package=package, confirm_risky=confirm_risky)
+        if not self.policy.dry_run:
+            self.dev.launch(package)
+        return {"ok": True, "action": "launch_app", "package": package, "dry_run": self.policy.dry_run}
+
+    def stop(self, package: str) -> dict[str, Any]:
+        if self._gate("stop_app", {"package": package}):
+            self.dev.force_stop(package)
+        return {"ok": True, "action": "stop_app", "package": package, "dry_run": self.policy.dry_run}
+
+    # --- waits ----------------------------------------------------------
+    def wait_auth(self, *, timeout_s: float = 120.0, poll_s: float = 1.0) -> dict[str, Any]:
+        """Block until the human unlocks / finishes biometric or PIN entry. Never types credentials."""
+        self.policy.check_action("wait_auth")
+        start = time.monotonic()
+        while time.monotonic() - start < timeout_s:
+            if not self.dev.keyguard_showing():
+                return {"ok": True, "unlocked": True, "waited_s": round(time.monotonic() - start, 1)}
+            time.sleep(poll_s)
+        return {"ok": False, "unlocked": False, "waited_s": timeout_s}
+
+    def wait_stable(self, *, timeout_s: float = 5.0, interval_s: float = 0.4) -> dict[str, Any]:
+        """Wait until two consecutive screenshots are byte-identical (animations settled)."""
+        self.policy.check_action("wait_stable")
+        start = time.monotonic()
+        prev = hashlib.sha256(self.dev.screencap_png()).hexdigest()
+        while time.monotonic() - start < timeout_s:
+            time.sleep(interval_s)
+            cur = hashlib.sha256(self.dev.screencap_png()).hexdigest()
+            if cur == prev:
+                return {"ok": True, "stable": True, "waited_s": round(time.monotonic() - start, 2)}
+            prev = cur
+        return {"ok": True, "stable": False, "waited_s": timeout_s}
+
+    def status(self) -> dict[str, Any]:
+        d = self.dev
+        return {
+            "serial": d.serial,
+            "sdk": d.sdk_int(),
+            "screen": d.screen_size(),
+            "screen_on": d.screen_on(),
+            "locked": d.keyguard_showing(),
+            "foreground_package": d.foreground_package(),
+            "allow_control": self.policy.allow_control,
+            "paused": self.policy.pause_state(),
+        }

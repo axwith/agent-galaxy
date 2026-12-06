@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-android-lab"
+version = "0.1.0"
+description = "CLI & MCP server for AI agents to read and control a physical Android phone over ADB (tree + vision Set-of-Mark)."
+requires-python = ">=3.11"
+license = "MIT"
+dependencies = ["pillow>=10.0.0"]
+
+[project.optional-dependencies]
+vision = ["onnxruntime>=1.18.0", "rapidocr-onnxruntime>=1.4.0", "numpy>=1.26.0"]
+mcp = ["mcp>=1.2.0,<2"]
+dev = ["pytest>=8.0.0"]
+
+[project.scripts]
+agent-android = "agent_android.cli:main"
+agent-android-mcp = "agent_android.mcp_server:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
