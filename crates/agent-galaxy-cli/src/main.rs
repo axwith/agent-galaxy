@@ -1,0 +1,1525 @@
+//! Drop-in Pure Rust CLI binary (`agent-galaxy`) for physical Android automation.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use agent_galaxy_core::{
+    AndroidAction, AndroidClient, CoreError, CoreResult, EXIT_FAILED, EXIT_OK, EXIT_POLICY,
+    EXIT_WAIT_TIMEOUT, LogcatFilter, ObserveOptions, RegionCrop, RpcDispatcher, ScriptRunOptions,
+    WaitAuthOptions, WaitLockOptions, WaitOptions, WaitReadyOptions, call_ipc, daemon_is_alive,
+    default_ipc_endpoint, find_script, format_human, list_scripts, resolve_runtime_dir,
+    resolve_session_key, run_script, serve_ipc,
+};
+use agent_galaxy_mcp::{
+    McpServer, SchemaProfile, build_tool_definitions_for_profile, serve_http_mcp, validate_catalog,
+};
+use clap::{Args, Parser, Subcommand};
+use serde_json::{Map, Value, json};
+
+#[derive(Debug, Parser)]
+#[command(
+    name = "agent-galaxy",
+    version,
+    about = "Fast zero-Python Rust CLI & MCP server for physical Android devices over USB/Wireless ADB, zero-APK helper DEX, and scrcpy (read-only by default)."
+)]
+struct Cli {
+    /// Target Android serial or host:port.
+    #[arg(long, global = true, env = "AGENT_GALAXY_SERIAL")]
+    serial: Option<String>,
+
+    /// Explicitly authorize mutating device actions (default: read-only).
+    #[arg(long, global = true, env = "AGENT_GALAXY_ALLOW_CONTROL")]
+    allow_control: bool,
+
+    /// Hard-block financial/banking/wallet/crypto packages without confirm_risky override.
+    #[arg(long, global = true, env = "AGENT_GALAXY_STRICT_BLOCK")]
+    strict_block: bool,
+
+    /// Fail closed with OUT_OF_SCOPE_APP outside this Android package.
+    #[arg(long, global = true)]
+    lock_package: Option<String>,
+
+    /// Validate policy without mutating the device.
+    #[arg(long, global = true)]
+    dry_run: bool,
+
+    /// Run against deterministic offline mock backend.
+    #[arg(long, global = true)]
+    mock: bool,
+
+    /// Override private 0700 runtime directory.
+    #[arg(long, global = true, env = "AGENT_GALAXY_RUNTIME_DIR")]
+    runtime_dir: Option<PathBuf>,
+
+    /// Private per-worker session key for cooperative control_lock.
+    #[arg(long, global = true, env = "AGENT_GALAXY_SESSION")]
+    session: Option<String>,
+
+    /// Bypass any running local daemon IPC socket and run directly in-process.
+    #[arg(long, global = true)]
+    no_daemon: bool,
+
+    /// Pretty-print JSON output.
+    #[arg(long, global = true)]
+    pretty: bool,
+
+    /// Format concise human-readable terminal summary.
+    #[arg(long, global = true)]
+    human: bool,
+
+    /// Language for --human output (en|ko).
+    #[arg(long, global = true, default_value = "en")]
+    lang: String,
+
+    #[command(subcommand)]
+    command: Commands,
+}
+
+#[derive(Debug, Args)]
+struct ObserveArgs {
+    #[arg(short, long)]
+    output: Option<String>,
+    #[arg(long, default_value = "auto")]
+    elements: String,
+    #[arg(long, default_value = "eng")]
+    ocr_lang: String,
+    #[arg(long)]
+    som: bool,
+    #[arg(long)]
+    grid: bool,
+    #[arg(long, default_value_t = 200)]
+    grid_step: u32,
+    #[arg(long)]
+    max_dim: Option<u32>,
+    #[arg(long)]
+    region: Option<String>,
+    #[arg(long)]
+    wait_stable: bool,
+    #[arg(long, default_value_t = 4.0)]
+    stable_timeout: f64,
+    #[arg(long, default_value_t = 0.6)]
+    stable_settle: f64,
+    #[arg(long)]
+    no_diff: bool,
+    #[arg(long)]
+    base64: bool,
+    #[arg(long)]
+    png: bool,
+}
+
+#[allow(clippy::large_enum_variant)]
+#[derive(Debug, Subcommand)]
+enum Commands {
+    /// Inspect host prerequisites and optional Android device readiness.
+    Doctor {
+        #[arg(long)]
+        device: bool,
+    },
+    /// Inspect active Rust bridge capabilities, transports, vision, and safety state.
+    Capabilities,
+    /// Print validated MCP tool schemas (supports 4 provider profiles).
+    Schema {
+        #[arg(long, default_value = "android_")]
+        tool_prefix: String,
+        #[arg(long, default_value = "gemini")]
+        schema_profile: String,
+    },
+    /// List connected USB / Wireless ADB devices.
+    Devices {
+        #[arg(long)]
+        mdns: bool,
+    },
+    /// Inspect Android device status, display geometry, auth/call/banner, and FLAG_SECURE state.
+    Status,
+    /// List installed Android packages (read-only).
+    Apps {
+        #[arg(short, long)]
+        query: Option<String>,
+        #[arg(long, alias = "all")]
+        include_system: bool,
+    },
+    /// Best-effort read-only foreground launcher/app icon layout from Accessibility tree.
+    Icons,
+    /// Capture screen PNG + @e1..@eN elements (AX / Vision / OCR) + optional Cobalt SoM / grid.
+    Observe(ObserveArgs),
+    /// Shortcut for `observe`.
+    Snapshot(ObserveArgs),
+    /// Shortcut for `observe --elements none`.
+    Screenshot {
+        output_pos: Option<String>,
+        #[arg(short, long)]
+        output: Option<String>,
+    },
+    /// Read normalized Android Accessibility tree (embedded MIT helper DEX -> uiautomator).
+    Read {
+        #[arg(long, alias = "app")]
+        app_only: bool,
+        #[arg(long)]
+        interactive: bool,
+        #[arg(long, alias = "all")]
+        include_empty: bool,
+        #[arg(long)]
+        raw: bool,
+        #[arg(long)]
+        max_elements: Option<usize>,
+    },
+    /// Parity alias for `read`.
+    Ax {
+        #[arg(long)]
+        interactive: bool,
+        #[arg(long)]
+        max_elements: Option<usize>,
+    },
+    /// Find Android Accessibility nodes matching a cross-platform selector DSL query.
+    Find {
+        selector: String,
+        #[arg(long, alias = "all")]
+        include_empty: bool,
+        #[arg(long)]
+        limit: Option<usize>,
+        #[arg(long)]
+        unique: bool,
+    },
+    /// Pull a remote Android file to a local 0600 path (read-only).
+    Pull {
+        remote_path: String,
+        local_path: PathBuf,
+        #[arg(long)]
+        overwrite: bool,
+    },
+    /// Push a local file onto Android under a safe remote directory (--allow-control).
+    Push {
+        local_path: String,
+        remote_path: String,
+    },
+    /// Execute a generic policy-checked Android action (--allow-control).
+    Act {
+        action: String,
+        #[arg(long)]
+        x: Option<f64>,
+        #[arg(long)]
+        y: Option<f64>,
+        #[arg(long)]
+        x2: Option<f64>,
+        #[arg(long)]
+        y2: Option<f64>,
+        #[arg(long, default_value = "pixel")]
+        coord_space: String,
+        #[arg(long, name = "ref")]
+        element_ref: Option<String>,
+        #[arg(long)]
+        selector: Option<String>,
+        #[arg(long)]
+        label: Option<String>,
+        #[arg(long)]
+        text: Option<String>,
+        #[arg(long)]
+        direction: Option<String>,
+        #[arg(long)]
+        key: Option<String>,
+        #[arg(long)]
+        button: Option<String>,
+        #[arg(long)]
+        package: Option<String>,
+        #[arg(long)]
+        uri: Option<String>,
+        #[arg(long)]
+        observation_id: Option<String>,
+        #[arg(long)]
+        confirm_risky: bool,
+        #[arg(long)]
+        call_guard: bool,
+        #[arg(long)]
+        banner_guard: bool,
+        #[arg(long)]
+        observe_after: bool,
+        #[arg(long)]
+        som: bool,
+    },
+    /// Tap coordinates (`x y`), `@eN` ref, or AX selector (--allow-control).
+    Tap {
+        #[arg(required = true)]
+        targets: Vec<String>,
+        #[arg(long, default_value = "pixel")]
+        coord_space: String,
+        #[arg(long)]
+        long: bool,
+        #[arg(long)]
+        double: bool,
+        #[arg(long)]
+        observation_id: Option<String>,
+        #[arg(long)]
+        confirm_risky: bool,
+        #[arg(long)]
+        call_guard: bool,
+        #[arg(long)]
+        banner_guard: bool,
+        #[arg(long)]
+        observe_after: bool,
+        #[arg(long)]
+        som: bool,
+    },
+    /// Swipe by direction (up|down|left|right|back|home_bar) or `x1 y1 x2 y2` (--allow-control).
+    Swipe {
+        #[arg(required = true)]
+        swipe_args: Vec<String>,
+        #[arg(long, default_value = "pixel")]
+        coord_space: String,
+        #[arg(long, default_value_t = 0.35)]
+        duration: f64,
+        #[arg(long)]
+        observe_after: bool,
+    },
+    /// Scroll up/down/left/right, optionally `--until <selector>` (--allow-control).
+    Scroll {
+        #[arg(default_value = "down")]
+        direction: String,
+        #[arg(long)]
+        until: Option<String>,
+        #[arg(long, default_value_t = 8)]
+        max: usize,
+        #[arg(long)]
+        observe_after: bool,
+    },
+    /// IME-safe Korean/Unicode text entry with clipboard save/restore (--allow-control).
+    Type {
+        text: String,
+        #[arg(long, default_value = "auto")]
+        type_method: String,
+        #[arg(long)]
+        clear: bool,
+        #[arg(long)]
+        submit: bool,
+        #[arg(long)]
+        verify: bool,
+        #[arg(long)]
+        observe_after: bool,
+    },
+    /// Tap a target (`@eN` or selector) and type Korean/Unicode text (--allow-control).
+    Fill {
+        target: String,
+        text: String,
+        #[arg(long, default_value = "auto")]
+        type_method: String,
+        #[arg(long)]
+        clear: bool,
+        #[arg(long)]
+        submit: bool,
+        #[arg(long)]
+        verify: bool,
+        #[arg(long)]
+        confirm_risky: bool,
+        #[arg(long)]
+        observe_after: bool,
+    },
+    /// Send a named key or modifier combo (enter, backspace, ctrl+a, ...) (--allow-control).
+    Key {
+        key: String,
+        #[arg(long, default_value_t = 1)]
+        count: u32,
+        #[arg(long, default_value_t = 0.03)]
+        hold: f64,
+        #[arg(long)]
+        observe_after: bool,
+    },
+    /// Press a hardware/navigation button (--allow-control).
+    Button {
+        button: String,
+        #[arg(long, default_value_t = 0.04)]
+        hold: f64,
+    },
+    /// Press Android Home button (--allow-control).
+    Home,
+    /// Press Android Back button (--allow-control).
+    Back,
+    /// Rotate display orientation (portrait|landscape|left|right) (--allow-control).
+    Rotate { direction: String },
+    /// Launch an Android package, activity component, or URI (--allow-control).
+    #[command(alias = "open")]
+    Launch {
+        package: Option<String>,
+        #[arg(long)]
+        uri: Option<String>,
+        #[arg(long)]
+        component: Option<String>,
+        #[arg(long, alias = "restart")]
+        kill_existing: bool,
+        #[arg(long)]
+        confirm_risky: bool,
+        #[arg(long)]
+        observe_after: bool,
+    },
+    /// Force-stop an Android package (--allow-control).
+    Terminate {
+        package: String,
+        #[arg(long)]
+        confirm_risky: bool,
+    },
+    /// Execute a JSON batch of steps (halts immediately on outcome=='unknown').
+    Batch {
+        #[arg(long)]
+        file: Option<PathBuf>,
+        #[arg(long)]
+        steps: Option<String>,
+        #[arg(long)]
+        args: Option<String>,
+        #[arg(long)]
+        continue_on_error: bool,
+        #[arg(long)]
+        observe_after: bool,
+        #[arg(long)]
+        som: bool,
+    },
+    /// Poll until text/selector/screen-change postcondition matches or timeout expires (exit 4).
+    Wait {
+        #[arg(long)]
+        text: Option<String>,
+        #[arg(long)]
+        gone_text: Option<String>,
+        #[arg(long)]
+        selector: Option<String>,
+        #[arg(long)]
+        screen_changed: bool,
+        #[arg(long, default_value_t = 15.0)]
+        timeout: f64,
+        #[arg(long, default_value_t = 0.4)]
+        interval: f64,
+    },
+    /// Hand off Keyguard/BiometricPrompt/FLAG_SECURE screen to human owner and wait for completion.
+    WaitAuth {
+        #[arg(long)]
+        until_unlocked: bool,
+        #[arg(long, default_value_t = 120.0)]
+        timeout: f64,
+        #[arg(long, default_value_t = 0.6)]
+        interval: f64,
+        #[arg(long, default_value_t = 1.0)]
+        settle: f64,
+    },
+    /// Zero-screenshot readiness wait (control_lock free, unlocked, unpaused, outside sensitive apps).
+    WaitReady {
+        #[arg(long)]
+        gone_package: Option<String>,
+        #[arg(long)]
+        auto_acquire: bool,
+        #[arg(long)]
+        owner: Option<String>,
+        #[arg(long)]
+        reason: Option<String>,
+        #[arg(long)]
+        ttl: Option<u64>,
+        #[arg(long, default_value_t = 300.0)]
+        timeout: f64,
+        #[arg(long, default_value_t = 0.5)]
+        interval: f64,
+    },
+    /// Pause AI mutations for human takeover.
+    Pause {
+        #[arg(long)]
+        reason: Option<String>,
+    },
+    /// Resume AI control (local operator terminal ONLY; never exposed over MCP).
+    Resume,
+    /// Acquire, inspect, release, or FIFO-wait for exclusive multi-worker control lock.
+    Lock {
+        #[arg(default_value = "status")]
+        operation: String,
+        #[arg(long)]
+        owner: Option<String>,
+        #[arg(long)]
+        reason: Option<String>,
+        #[arg(long)]
+        ttl: Option<u64>,
+        #[arg(long)]
+        auto_acquire: bool,
+        #[arg(long)]
+        end_keep_awake: bool,
+        #[arg(long, default_value_t = 300.0)]
+        timeout: f64,
+    },
+    /// Manage the persistent cross-platform daemon (0600 Unix socket / Windows Named Pipe).
+    Daemon {
+        #[arg(default_value = "status")]
+        action: String,
+        #[arg(long)]
+        socket: Option<PathBuf>,
+    },
+    /// Run embedded QuickJS Code Mode script (`android.*` / `phone.*` SDK).
+    Script {
+        #[arg(long)]
+        code: Option<String>,
+        #[arg(long)]
+        name: Option<String>,
+        #[arg(long)]
+        list: bool,
+        #[arg(long)]
+        show: Option<String>,
+        #[arg(long)]
+        args: Option<String>,
+        #[arg(long, default_value_t = 30.0)]
+        timeout: f64,
+    },
+    /// Pair Android 11+ Wireless Debugging (`adb pair <ip>:<port> <code>`).
+    PairWifi {
+        host_port: String,
+        pairing_code: String,
+    },
+    /// Connect, disconnect, list, or remove saved Wireless ADB endpoints.
+    Connect {
+        #[arg(default_value = "list")]
+        action: String,
+        target: Option<String>,
+    },
+    /// Inspect or switch Android Do Not Disturb.
+    Dnd {
+        #[arg(default_value = "status")]
+        action: String,
+    },
+    /// Capture and cursor-read Android system logcat.
+    Logcat {
+        #[arg(default_value = "status")]
+        action: String,
+        #[arg(long)]
+        pid: Option<u32>,
+        #[arg(long)]
+        tag: Vec<String>,
+        #[arg(long)]
+        level: Option<String>,
+        #[arg(long)]
+        grep: Option<String>,
+        #[arg(long, default_value_t = 0)]
+        after: u64,
+        #[arg(long, default_value_t = 200)]
+        max: usize,
+        #[arg(short, long)]
+        output: Option<String>,
+    },
+    /// Record Android screen to an owner-only 0600 MP4 file.
+    Record {
+        #[arg(default_value = "status")]
+        action: String,
+        #[arg(short, long)]
+        output: Option<String>,
+        #[arg(long, default_value_t = 180.0)]
+        max_seconds: f64,
+    },
+    /// Collect a secret-redacted 0600 diagnostic JSON bundle.
+    Diagnose {
+        #[arg(long)]
+        device: bool,
+        #[arg(short, long)]
+        output: Option<String>,
+    },
+    /// Launch the MCP JSON-RPC 2.0 server (stdio or hardened loopback --http).
+    Mcp {
+        #[arg(long, default_value = "android_")]
+        tool_prefix: String,
+        #[arg(long)]
+        tools: Option<String>,
+        #[arg(long, default_value = "gemini")]
+        schema_profile: String,
+        #[arg(long)]
+        http: bool,
+        #[arg(long, default_value = "127.0.0.1")]
+        host: String,
+        #[arg(long, default_value_t = 8765)]
+        port: u16,
+    },
+}
+
+fn parse_region(raw: &str) -> CoreResult<RegionCrop> {
+    let nums: Vec<u32> = raw
+        .split(',')
+        .map(|s| s.trim().parse::<u32>())
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| {
+            CoreError::coded(
+                "INVALID_PARAMS",
+                format!("Invalid --region '{raw}' (expected x,y,w,h)"),
+            )
+        })?;
+    if nums.len() != 4 {
+        return Err(CoreError::coded(
+            "INVALID_PARAMS",
+            format!("Invalid --region '{raw}' (expected 4 comma-separated integers x,y,w,h)"),
+        ));
+    }
+    Ok(RegionCrop {
+        x: nums[0],
+        y: nums[1],
+        width: nums[2],
+        height: nums[3],
+    })
+}
+
+fn emit_output(cmd_name: &str, payload: &Value, pretty: bool, human: bool, lang: &str) {
+    if human {
+        println!("{}", format_human(cmd_name, payload, lang));
+    } else if pretty {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(payload).unwrap_or_else(|_| "{}".into())
+        );
+    } else {
+        println!(
+            "{}",
+            serde_json::to_string(payload).unwrap_or_else(|_| "{}".into())
+        );
+    }
+}
+
+#[tokio::main]
+async fn main() {
+    tracing_subscriber::fmt()
+        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+        .with_writer(std::io::stderr)
+        .init();
+
+    let cli = Cli::parse();
+    let exit_code = run_cli(cli).await;
+    std::process::exit(exit_code);
+}
+
+async fn run_cli(cli: Cli) -> i32 {
+    let cmd_name = match &cli.command {
+        Commands::Status => "status",
+        Commands::Observe(_) | Commands::Snapshot(_) => "observe",
+        Commands::Doctor { .. } => "doctor",
+        _ => "command",
+    };
+
+    // Fast path for `schema` (zero device I/O)
+    if let Commands::Schema {
+        ref tool_prefix,
+        ref schema_profile,
+    } = cli.command
+    {
+        match SchemaProfile::parse(schema_profile) {
+            Ok(profile) => {
+                let tools =
+                    build_tool_definitions_for_profile(tool_prefix, cli.allow_control, profile);
+                let violations = validate_catalog(&tools, profile);
+                let payload = json!({
+                    "ok": violations.is_empty(),
+                    "outcome": "done",
+                    "version": env!("CARGO_PKG_VERSION"),
+                    "tool_prefix": tool_prefix,
+                    "schema_profile": profile.as_str(),
+                    "tool_count": tools.len(),
+                    "violations": violations,
+                    "tools": tools,
+                });
+                emit_output("schema", &payload, cli.pretty, cli.human, &cli.lang);
+                return if violations.is_empty() {
+                    EXIT_OK
+                } else {
+                    EXIT_FAILED
+                };
+            }
+            Err(msg) => {
+                let err = CoreError::coded("INVALID_PARAMS", msg);
+                emit_output(
+                    "schema",
+                    &err.to_json_envelope(),
+                    cli.pretty,
+                    cli.human,
+                    &cli.lang,
+                );
+                return err.exit_code();
+            }
+        }
+    }
+
+    let rt_dir = resolve_runtime_dir(cli.runtime_dir.as_deref());
+    let sess_key = resolve_session_key(cli.session.as_deref());
+
+    // Handle `daemon` lifecycle directly
+    if let Commands::Daemon {
+        ref action,
+        ref socket,
+    } = cli.command
+    {
+        let ep = socket
+            .clone()
+            .unwrap_or_else(|| default_ipc_endpoint(Some(&rt_dir)));
+        let act = action.trim().to_ascii_lowercase();
+        let res: CoreResult<Value> = match act.as_str() {
+            "status" => {
+                if daemon_is_alive(&ep).await {
+                    call_ipc(&ep, "daemon_status", json!({})).await
+                } else {
+                    Ok(
+                        json!({ "ok": true, "running": false, "daemon": "stopped", "socket": ep.display().to_string() }),
+                    )
+                }
+            }
+            "sleep" => {
+                if daemon_is_alive(&ep).await {
+                    call_ipc(&ep, "daemon_sleep", json!({})).await
+                } else {
+                    Ok(json!({ "ok": true, "running": false, "slept": false }))
+                }
+            }
+            "stop" => {
+                if daemon_is_alive(&ep).await {
+                    call_ipc(&ep, "daemon_stop", json!({})).await
+                } else {
+                    Ok(json!({ "ok": true, "running": false, "stopped": false }))
+                }
+            }
+            "start" => {
+                let client = build_client(&cli, &rt_dir);
+                let disp: Arc<dyn RpcDispatcher> = client.clone();
+                if let Err(err) = serve_ipc(ep.clone(), disp).await {
+                    Err(err)
+                } else {
+                    client.sleep_session().await;
+                    Ok(
+                        json!({ "ok": true, "daemon": "stopped", "socket": ep.display().to_string() }),
+                    )
+                }
+            }
+            other => Err(CoreError::coded(
+                "INVALID_PARAMS",
+                format!("Unsupported daemon action '{other}' (expected start|status|sleep|stop)."),
+            )),
+        };
+        return finish_result("daemon", res, &cli);
+    }
+
+    // Handle `mcp` directly
+    if let Commands::Mcp {
+        ref tool_prefix,
+        ref tools,
+        ref schema_profile,
+        http,
+        ref host,
+        port,
+    } = cli.command
+    {
+        let profile = match SchemaProfile::parse(schema_profile) {
+            Ok(p) => p,
+            Err(m) => {
+                emit_output(
+                    "mcp",
+                    &CoreError::coded("INVALID_PARAMS", m).to_json_envelope(),
+                    cli.pretty,
+                    cli.human,
+                    &cli.lang,
+                );
+                return EXIT_FAILED;
+            }
+        };
+        let client = build_client(&cli, &rt_dir);
+        let filter: Option<Vec<String>> = tools.as_ref().map(|s| {
+            s.split(',')
+                .map(|p| p.trim().to_string())
+                .filter(|p| !p.is_empty())
+                .collect()
+        });
+        let srv = Arc::new(McpServer::new(
+            client,
+            tool_prefix.clone(),
+            filter.as_deref(),
+            profile,
+        ));
+        let res = if http {
+            serve_http_mcp(srv, host, port).await
+        } else {
+            srv.run_stdio().await.map_err(CoreError::Io)
+        };
+        return match res {
+            Ok(()) => EXIT_OK,
+            Err(err) => {
+                emit_output(
+                    "mcp",
+                    &err.to_json_envelope(),
+                    cli.pretty,
+                    cli.human,
+                    &cli.lang,
+                );
+                err.exit_code()
+            }
+        };
+    }
+
+    // Automatic CLI -> running daemon IPC routing for stateful commands (unless --no-daemon or --mock)
+    if !cli.no_daemon && !cli.mock {
+        let ep = default_ipc_endpoint(Some(&rt_dir));
+        let is_stateful = matches!(
+            cli.command,
+            Commands::Pause { .. }
+                | Commands::Resume
+                | Commands::Record { .. }
+                | Commands::Logcat { .. }
+        );
+        if is_stateful {
+            if daemon_is_alive(&ep).await {
+                let (method, params) = match &cli.command {
+                    Commands::Pause { reason } => ("pause", json!({ "reason": reason })),
+                    Commands::Resume => ("resume", json!({ "operator_cli": true })),
+                    Commands::Record {
+                        action,
+                        output,
+                        max_seconds,
+                    } => (
+                        "record",
+                        json!({ "action": action, "serial": cli.serial, "output_path": output, "max_seconds": max_seconds }),
+                    ),
+                    Commands::Logcat {
+                        action,
+                        pid,
+                        tag,
+                        level,
+                        grep,
+                        after,
+                        max,
+                        output,
+                    } => (
+                        "logcat",
+                        json!({
+                            "action": action,
+                            "serial": cli.serial,
+                            "pid": pid,
+                            "tags": tag,
+                            "level": level,
+                            "grep": grep,
+                            "after": after,
+                            "max": max,
+                            "output_path": output,
+                        }),
+                    ),
+                    _ => unreachable!(),
+                };
+                let res = call_ipc(&ep, method, params).await;
+                return finish_result(cmd_name, res, &cli);
+            }
+            if matches!(
+                &cli.command,
+                Commands::Record { action, .. } if action.eq_ignore_ascii_case("start")
+            ) || matches!(
+                &cli.command,
+                Commands::Logcat { action, .. } if action.eq_ignore_ascii_case("start")
+            ) {
+                let err = CoreError::with_hint(
+                    "DAEMON_REQUIRED",
+                    "`record/logcat start` requires a resident daemon process so capture stays alive between CLI invocations.",
+                    "Run `agent-galaxy daemon start` first, or use the MCP server / AndroidClient API.",
+                );
+                emit_output(
+                    cmd_name,
+                    &err.to_json_envelope(),
+                    cli.pretty,
+                    cli.human,
+                    &cli.lang,
+                );
+                return EXIT_FAILED;
+            }
+        }
+    }
+
+    let client = build_client(&cli, &rt_dir);
+    let res = dispatch_command(Arc::clone(&client), &cli, sess_key.as_deref()).await;
+    client.sleep_session().await;
+    finish_result(cmd_name, res, &cli)
+}
+
+fn build_client(cli: &Cli, rt_dir: &Path) -> Arc<AndroidClient> {
+    Arc::new(if cli.mock {
+        AndroidClient::mock(
+            cli.allow_control,
+            cli.strict_block,
+            cli.dry_run,
+            cli.lock_package.clone(),
+            Some(rt_dir),
+        )
+    } else {
+        AndroidClient::adb(
+            cli.serial.clone(),
+            cli.allow_control,
+            cli.strict_block,
+            cli.dry_run,
+            cli.lock_package.clone(),
+            Some(rt_dir),
+        )
+    })
+}
+
+fn finish_result(cmd_name: &str, res: CoreResult<Value>, cli: &Cli) -> i32 {
+    match res {
+        Ok(payload) => {
+            emit_output(cmd_name, &payload, cli.pretty, cli.human, &cli.lang);
+            if payload.get("ok").and_then(Value::as_bool) == Some(false) {
+                match payload.get("error").and_then(Value::as_str) {
+                    Some("WAIT_TIMEOUT") | Some("LOCK_WAIT_TIMEOUT") => EXIT_WAIT_TIMEOUT,
+                    Some("CONTROL_DISABLED")
+                    | Some("PAUSED_BY_HUMAN")
+                    | Some("BLOCKED_SENSITIVE_APP")
+                    | Some("OUT_OF_SCOPE_APP")
+                    | Some("BLOCKED_URI_SCHEME")
+                    | Some("OPERATOR_ONLY") => EXIT_POLICY,
+                    _ => EXIT_FAILED,
+                }
+            } else {
+                EXIT_OK
+            }
+        }
+        Err(err) => {
+            emit_output(
+                cmd_name,
+                &err.to_json_envelope(),
+                cli.pretty,
+                cli.human,
+                &cli.lang,
+            );
+            err.exit_code()
+        }
+    }
+}
+
+async fn dispatch_command(
+    client: Arc<AndroidClient>,
+    cli: &Cli,
+    session_key: Option<&str>,
+) -> CoreResult<Value> {
+    let serial = cli.serial.as_deref();
+    match &cli.command {
+        Commands::Doctor { device } => client.doctor(*device, serial).await,
+        Commands::Capabilities => Ok(client.capabilities().await),
+        Commands::Devices { mdns } => client.devices(*mdns).await,
+        Commands::Status => client.status(serial, session_key).await,
+        Commands::Apps {
+            query,
+            include_system,
+        } => client.apps(serial, query.as_deref(), *include_system).await,
+        Commands::Icons => client.icons(serial).await,
+        Commands::Observe(a) | Commands::Snapshot(a) => {
+            let region = match a.region.as_deref() {
+                Some(r) => Some(parse_region(r)?),
+                None => None,
+            };
+            let (obs, _) = client
+                .observe(&ObserveOptions {
+                    serial: cli.serial.clone(),
+                    output_path: a.output.clone(),
+                    elements_mode: Some(a.elements.clone()),
+                    ocr_lang: Some(a.ocr_lang.clone()),
+                    max_dim: a.max_dim,
+                    region,
+                    grid: a.grid,
+                    grid_step: Some(a.grid_step),
+                    som: a.som,
+                    wait_stable: a.wait_stable,
+                    stable_timeout: Some(a.stable_timeout),
+                    stable_settle: Some(a.stable_settle),
+                    include_diff: !a.no_diff,
+                    include_image: false,
+                    include_base64: a.base64,
+                    prefer_png: a.png,
+                    ..Default::default()
+                })
+                .await?;
+            Ok(obs)
+        }
+        Commands::Screenshot { output_pos, output } => {
+            let (obs, _) = client
+                .observe(&ObserveOptions {
+                    serial: cli.serial.clone(),
+                    output_path: output.clone().or_else(|| output_pos.clone()),
+                    elements_mode: Some("none".into()),
+                    ..Default::default()
+                })
+                .await?;
+            Ok(obs)
+        }
+        Commands::Read {
+            app_only,
+            interactive,
+            include_empty,
+            raw,
+            max_elements,
+        } => {
+            client
+                .read(
+                    serial,
+                    *app_only,
+                    *interactive,
+                    *include_empty,
+                    *raw,
+                    *max_elements,
+                )
+                .await
+        }
+        Commands::Ax {
+            interactive,
+            max_elements,
+        } => {
+            client
+                .read(serial, false, *interactive, false, false, *max_elements)
+                .await
+        }
+        Commands::Find {
+            selector,
+            include_empty,
+            limit,
+            unique,
+        } => {
+            client
+                .find(
+                    &Value::String(selector.clone()),
+                    serial,
+                    *include_empty,
+                    *limit,
+                    *unique,
+                )
+                .await
+        }
+        Commands::Pull {
+            remote_path,
+            local_path,
+            overwrite,
+        } => {
+            client
+                .pull(remote_path, local_path, serial, *overwrite)
+                .await
+        }
+        Commands::Push {
+            local_path,
+            remote_path,
+        } => {
+            client
+                .act(&AndroidAction {
+                    action: "push_file".into(),
+                    serial: cli.serial.clone(),
+                    local_path: Some(local_path.clone()),
+                    remote_path: Some(remote_path.clone()),
+                    session_key: session_key.map(ToString::to_string),
+                    ..Default::default()
+                })
+                .await
+        }
+        Commands::Act {
+            action,
+            x,
+            y,
+            x2,
+            y2,
+            coord_space,
+            element_ref,
+            selector,
+            label,
+            text,
+            direction,
+            key,
+            button,
+            package,
+            uri,
+            observation_id,
+            confirm_risky,
+            call_guard,
+            banner_guard,
+            observe_after,
+            som,
+        } => {
+            client
+                .act(&AndroidAction {
+                    action: action.clone(),
+                    serial: cli.serial.clone(),
+                    x: *x,
+                    y: *y,
+                    x2: *x2,
+                    y2: *y2,
+                    coord_space: Some(coord_space.clone()),
+                    element_ref: element_ref.clone(),
+                    selector: selector.clone().map(Value::String),
+                    label: label.clone(),
+                    text: text.clone(),
+                    direction: direction.clone(),
+                    key: key.clone(),
+                    button: button.clone(),
+                    package: package.clone(),
+                    uri: uri.clone(),
+                    observation_id: observation_id.clone(),
+                    confirm_risky: *confirm_risky,
+                    call_guard: *call_guard,
+                    banner_guard: *banner_guard,
+                    observe_after: *observe_after,
+                    som: *som,
+                    session_key: session_key.map(ToString::to_string),
+                    ..Default::default()
+                })
+                .await
+        }
+        Commands::Tap {
+            targets,
+            coord_space,
+            long,
+            double,
+            observation_id,
+            confirm_risky,
+            call_guard,
+            banner_guard,
+            observe_after,
+            som,
+        } => {
+            let mut act = AndroidAction {
+                action: if *double {
+                    "double_tap".into()
+                } else if *long {
+                    "long_press".into()
+                } else {
+                    "tap".into()
+                },
+                serial: cli.serial.clone(),
+                coord_space: Some(coord_space.clone()),
+                observation_id: observation_id.clone(),
+                confirm_risky: *confirm_risky,
+                call_guard: *call_guard,
+                banner_guard: *banner_guard,
+                observe_after: *observe_after,
+                som: *som,
+                session_key: session_key.map(ToString::to_string),
+                ..Default::default()
+            };
+            if targets.len() == 2 {
+                if let (Ok(x), Ok(y)) = (targets[0].parse::<f64>(), targets[1].parse::<f64>()) {
+                    act.x = Some(x);
+                    act.y = Some(y);
+                } else {
+                    act.selector = Some(Value::String(targets.join(" ")));
+                }
+            } else if targets[0].starts_with("@e") {
+                act.element_ref = Some(targets[0].clone());
+            } else {
+                act.selector = Some(Value::String(targets.join(" ")));
+            }
+            client.act(&act).await
+        }
+        Commands::Swipe {
+            swipe_args,
+            coord_space,
+            duration,
+            observe_after,
+        } => {
+            let mut act = AndroidAction {
+                action: "swipe".into(),
+                serial: cli.serial.clone(),
+                coord_space: Some(coord_space.clone()),
+                duration: Some(*duration),
+                observe_after: *observe_after,
+                session_key: session_key.map(ToString::to_string),
+                ..Default::default()
+            };
+            if swipe_args.len() == 4 {
+                act.x = swipe_args[0].parse().ok();
+                act.y = swipe_args[1].parse().ok();
+                act.x2 = swipe_args[2].parse().ok();
+                act.y2 = swipe_args[3].parse().ok();
+            } else {
+                act.direction = Some(swipe_args[0].clone());
+            }
+            client.act(&act).await
+        }
+        Commands::Scroll {
+            direction,
+            until,
+            max,
+            observe_after,
+        } => {
+            client
+                .act(&AndroidAction {
+                    action: "scroll".into(),
+                    serial: cli.serial.clone(),
+                    direction: Some(direction.clone()),
+                    until: until.clone().map(Value::String),
+                    max_steps: Some(*max),
+                    observe_after: *observe_after,
+                    session_key: session_key.map(ToString::to_string),
+                    ..Default::default()
+                })
+                .await
+        }
+        Commands::Type {
+            text,
+            type_method,
+            clear,
+            submit,
+            verify,
+            observe_after,
+        } => {
+            client
+                .act(&AndroidAction {
+                    action: "type_text".into(),
+                    serial: cli.serial.clone(),
+                    text: Some(text.clone()),
+                    type_method: Some(type_method.clone()),
+                    clear: *clear,
+                    submit: *submit,
+                    verify: *verify,
+                    observe_after: *observe_after,
+                    session_key: session_key.map(ToString::to_string),
+                    ..Default::default()
+                })
+                .await
+        }
+        Commands::Fill {
+            target,
+            text,
+            type_method,
+            clear,
+            submit,
+            verify,
+            confirm_risky,
+            observe_after,
+        } => {
+            let mut act = AndroidAction {
+                action: "fill".into(),
+                serial: cli.serial.clone(),
+                text: Some(text.clone()),
+                type_method: Some(type_method.clone()),
+                clear: *clear,
+                submit: *submit,
+                verify: *verify,
+                confirm_risky: *confirm_risky,
+                observe_after: *observe_after,
+                session_key: session_key.map(ToString::to_string),
+                ..Default::default()
+            };
+            if target.starts_with("@e") {
+                act.element_ref = Some(target.clone());
+            } else {
+                act.selector = Some(Value::String(target.clone()));
+            }
+            client.act(&act).await
+        }
+        Commands::Key {
+            key,
+            count,
+            hold,
+            observe_after,
+        } => {
+            client
+                .act(&AndroidAction {
+                    action: "press_key".into(),
+                    serial: cli.serial.clone(),
+                    key: Some(key.clone()),
+                    count: Some(*count),
+                    hold: Some(*hold),
+                    observe_after: *observe_after,
+                    session_key: session_key.map(ToString::to_string),
+                    ..Default::default()
+                })
+                .await
+        }
+        Commands::Button { button, hold } => {
+            client
+                .act(&AndroidAction {
+                    action: "press_button".into(),
+                    serial: cli.serial.clone(),
+                    button: Some(button.clone()),
+                    hold: Some(*hold),
+                    session_key: session_key.map(ToString::to_string),
+                    ..Default::default()
+                })
+                .await
+        }
+        Commands::Home => {
+            client
+                .act(&AndroidAction {
+                    action: "home".into(),
+                    serial: cli.serial.clone(),
+                    session_key: session_key.map(ToString::to_string),
+                    ..Default::default()
+                })
+                .await
+        }
+        Commands::Back => {
+            client
+                .act(&AndroidAction {
+                    action: "back".into(),
+                    serial: cli.serial.clone(),
+                    session_key: session_key.map(ToString::to_string),
+                    ..Default::default()
+                })
+                .await
+        }
+        Commands::Rotate { direction } => {
+            client
+                .act(&AndroidAction {
+                    action: "rotate".into(),
+                    serial: cli.serial.clone(),
+                    direction: Some(direction.clone()),
+                    session_key: session_key.map(ToString::to_string),
+                    ..Default::default()
+                })
+                .await
+        }
+        Commands::Launch {
+            package,
+            uri,
+            component,
+            kill_existing,
+            confirm_risky,
+            observe_after,
+        } => {
+            client
+                .act(&AndroidAction {
+                    action: "launch_app".into(),
+                    serial: cli.serial.clone(),
+                    package: package.clone(),
+                    uri: uri.clone(),
+                    component: component.clone(),
+                    kill_existing: *kill_existing,
+                    confirm_risky: *confirm_risky,
+                    observe_after: *observe_after,
+                    session_key: session_key.map(ToString::to_string),
+                    ..Default::default()
+                })
+                .await
+        }
+        Commands::Terminate {
+            package,
+            confirm_risky,
+        } => {
+            client
+                .act(&AndroidAction {
+                    action: "terminate_app".into(),
+                    serial: cli.serial.clone(),
+                    package: Some(package.clone()),
+                    confirm_risky: *confirm_risky,
+                    session_key: session_key.map(ToString::to_string),
+                    ..Default::default()
+                })
+                .await
+        }
+        Commands::Batch {
+            file,
+            steps,
+            args,
+            continue_on_error,
+            observe_after,
+            som,
+        } => {
+            let raw = if let Some(p) = file {
+                std::fs::read_to_string(p)?
+            } else if let Some(s) = steps {
+                s.clone()
+            } else {
+                return Err(CoreError::coded(
+                    "INVALID_PARAMS",
+                    "batch requires --file <path> or --steps <json>.",
+                ));
+            };
+            let parsed_steps: Vec<Value> = serde_json::from_str(&raw)?;
+            let parsed_args: Option<Map<String, Value>> = match args {
+                Some(a) => Some(serde_json::from_str(a)?),
+                None => None,
+            };
+            client
+                .batch(
+                    &parsed_steps,
+                    parsed_args.as_ref(),
+                    !*continue_on_error,
+                    *observe_after,
+                    *som,
+                    serial,
+                    session_key,
+                )
+                .await
+        }
+        Commands::Wait {
+            text,
+            gone_text,
+            selector,
+            screen_changed,
+            timeout,
+            interval,
+        } => {
+            client
+                .wait(&WaitOptions {
+                    serial: cli.serial.clone(),
+                    text: text.clone(),
+                    gone_text: gone_text.clone(),
+                    selector: selector.clone().map(Value::String),
+                    screen_changed: Some(*screen_changed),
+                    since_observation_id: None,
+                    timeout: Some(*timeout),
+                    interval: Some(*interval),
+                })
+                .await
+        }
+        Commands::WaitAuth {
+            until_unlocked,
+            timeout,
+            interval,
+            settle,
+        } => {
+            client
+                .wait_auth(&WaitAuthOptions {
+                    serial: cli.serial.clone(),
+                    until_unlocked: *until_unlocked,
+                    timeout: Some(*timeout),
+                    interval: Some(*interval),
+                    settle: Some(*settle),
+                })
+                .await
+        }
+        Commands::WaitReady {
+            gone_package,
+            auto_acquire,
+            owner,
+            reason,
+            ttl,
+            timeout,
+            interval,
+        } => {
+            client
+                .wait_ready(&WaitReadyOptions {
+                    serial: cli.serial.clone(),
+                    session_key: session_key.map(ToString::to_string),
+                    owner: owner.clone(),
+                    reason: reason.clone(),
+                    ttl: *ttl,
+                    wait_lock: true,
+                    wait_unlocked: true,
+                    wait_unpaused: true,
+                    avoid_sensitive_apps: true,
+                    gone_package: gone_package.clone(),
+                    gone_packages: Vec::new(),
+                    auto_acquire: *auto_acquire,
+                    timeout: Some(*timeout),
+                    interval: Some(*interval),
+                })
+                .await
+        }
+        Commands::Pause { reason } => Ok(client.pause(reason.clone())),
+        Commands::Resume => client.resume(true),
+        Commands::Lock {
+            operation,
+            owner,
+            reason,
+            ttl,
+            auto_acquire,
+            end_keep_awake,
+            timeout,
+        } => {
+            if operation.eq_ignore_ascii_case("wait") {
+                let res = client
+                    .wait_control_lock(&WaitLockOptions {
+                        session_key: session_key.map(ToString::to_string),
+                        owner: owner.clone(),
+                        reason: reason.clone(),
+                        ttl: *ttl,
+                        auto_acquire: *auto_acquire,
+                        timeout: Some(*timeout),
+                        interval: Some(0.5),
+                    })
+                    .await?;
+                Ok(serde_json::to_value(res)?)
+            } else {
+                let res = client
+                    .control_lock_op(
+                        operation,
+                        session_key,
+                        owner.as_deref(),
+                        reason.as_deref(),
+                        *ttl,
+                        *end_keep_awake,
+                    )
+                    .await?;
+                Ok(serde_json::to_value(res)?)
+            }
+        }
+        Commands::Script {
+            code,
+            name,
+            list,
+            show,
+            args,
+            timeout,
+        } => {
+            if *list {
+                return Ok(json!({ "ok": true, "scripts": list_scripts() }));
+            }
+            if let Some(s_name) = show {
+                let s = find_script(s_name).ok_or_else(|| {
+                    CoreError::coded("SCRIPT_NOT_FOUND", format!("Script '{s_name}' not found."))
+                })?;
+                return Ok(json!({ "ok": true, "script": s }));
+            }
+            let src = if let Some(c) = code {
+                c.clone()
+            } else if let Some(n) = name {
+                find_script(n)
+                    .ok_or_else(|| {
+                        CoreError::coded("SCRIPT_NOT_FOUND", format!("Script '{n}' not found."))
+                    })?
+                    .source
+            } else {
+                return Err(CoreError::coded(
+                    "INVALID_PARAMS",
+                    "script requires --code <js>, --name <name>, --list, or --show <name>.",
+                ));
+            };
+            let parsed_args: Map<String, Value> = match args {
+                Some(a) => serde_json::from_str(a)?,
+                None => Map::new(),
+            };
+            let res = run_script(
+                client,
+                src,
+                ScriptRunOptions {
+                    args: parsed_args,
+                    timeout_s: Some(*timeout),
+                    memory_mb: Some(64),
+                    session_key: session_key.map(ToString::to_string),
+                },
+            )
+            .await?;
+            Ok(serde_json::to_value(res)?)
+        }
+        Commands::PairWifi {
+            host_port,
+            pairing_code,
+        } => client.pair_wifi(host_port, pairing_code).await,
+        Commands::Connect { action, target } => client.connect_op(action, target.as_deref()).await,
+        Commands::Dnd { action } => client.dnd(action, serial, session_key).await,
+        Commands::Logcat {
+            action,
+            pid,
+            tag,
+            level,
+            grep,
+            after,
+            max,
+            output,
+        } => {
+            let filter = LogcatFilter {
+                pid: *pid,
+                tags: tag.clone(),
+                level: level.clone(),
+                grep: grep.clone(),
+                after: *after,
+                limit: *max,
+            };
+            client
+                .logcat(action, serial, &filter, output.as_deref(), false)
+                .await
+        }
+        Commands::Record {
+            action,
+            output,
+            max_seconds,
+        } => {
+            client
+                .record(action, serial, output.as_deref(), *max_seconds, false)
+                .await
+        }
+        Commands::Diagnose { device, output } => {
+            client
+                .diagnose(*device, output.as_deref(), serial, false)
+                .await
+        }
+        Commands::Schema { .. } | Commands::Daemon { .. } | Commands::Mcp { .. } => unreachable!(),
+    }
+}

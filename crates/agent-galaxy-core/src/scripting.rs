@@ -1,0 +1,351 @@
+//! Embedded QuickJS (`rquickjs`) Code Mode runtime for `android_script`.
+//!
+//! Exposes both `android` and `phone` (cross-platform parity alias) global SDK objects:
+//! `status()`, `observe()`, `read()`, `find()`, `tap()`, `type()`, `swipe()`, `scroll()`,
+//! `key()`, `button()`, `home()`, `back()`, `launch()`, `sleep()`, `log()`.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+use crate::error::{CoreError, CoreResult};
+use crate::service::{AndroidAction, AndroidClient, ObserveOptions};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SavedScript {
+    pub name: String,
+    pub description: String,
+    pub source: String,
+    pub builtin: bool,
+}
+
+/// Built-in saved scripts shipped inside the binary.
+pub fn builtin_scripts() -> Vec<SavedScript> {
+    vec![
+        SavedScript {
+            name: "device-info".into(),
+            description: "Read the connected Android device version, API level, and screen geometry.".into(),
+            source: r#"
+const st = android.status();
+({ serial: st.serial, model: st.model, android_version: st.android_version, api_level: st.api_level, locked: st.locked });
+"#
+            .trim()
+            .into(),
+            builtin: true,
+        },
+        SavedScript {
+            name: "screen-summary".into(),
+            description: "Read the foreground Accessibility tree and return top labels.".into(),
+            source: r#"
+const r = android.read({ app_only: true });
+const labels = (r.elements || [])
+  .filter(e => e.label)
+  .slice(0, args.limit || 20)
+  .map(e => ({ ref: e.ref, role: e.role, label: e.label }));
+({ foreground_package: r.foreground_package, count: r.count, labels });
+"#
+            .trim()
+            .into(),
+            builtin: true,
+        },
+        SavedScript {
+            name: "tap-label".into(),
+            description: "Find and tap an element matching args.label.".into(),
+            source: r#"
+if (!args.label) { throw new Error("args.label is required"); }
+android.tap({ selector: args.label, observe_after: !!args.observe_after });
+"#
+            .trim()
+            .into(),
+            builtin: true,
+        },
+    ]
+}
+
+/// List built-in and user-saved scripts from `~/.config/agent-galaxy/scripts/*.js`.
+pub fn list_scripts() -> Vec<SavedScript> {
+    let mut all = builtin_scripts();
+    if let Some(cfg) = dirs::config_dir() {
+        let dir = cfg.join("agent-galaxy").join("scripts");
+        if let Ok(rd) = std::fs::read_dir(&dir) {
+            for entry in rd.flatten() {
+                let p = entry.path();
+                if p.extension().and_then(|s| s.to_str()) == Some("js") {
+                    if let (Some(stem), Ok(source)) = (
+                        p.file_stem().and_then(|s| s.to_str()),
+                        std::fs::read_to_string(&p),
+                    ) {
+                        all.push(SavedScript {
+                            name: stem.to_string(),
+                            description: format!("User script ({})", p.display()),
+                            source,
+                            builtin: false,
+                        });
+                    }
+                }
+            }
+        }
+    }
+    all
+}
+
+pub fn find_script(name: &str) -> Option<SavedScript> {
+    list_scripts()
+        .into_iter()
+        .find(|s| s.name.eq_ignore_ascii_case(name.trim()))
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ScriptRunOptions {
+    pub args: Map<String, Value>,
+    pub timeout_s: Option<f64>,
+    pub memory_mb: Option<usize>,
+    pub session_key: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ScriptRunResult {
+    pub ok: bool,
+    pub value: Value,
+    pub logs: Vec<String>,
+    pub elapsed_ms: u64,
+}
+
+#[cfg(feature = "scripting")]
+pub async fn run_script(
+    client: Arc<AndroidClient>,
+    code: String,
+    opts: ScriptRunOptions,
+) -> CoreResult<ScriptRunResult> {
+    let handle = tokio::runtime::Handle::current();
+    tokio::task::spawn_blocking(move || run_script_blocking(client, &code, opts, handle))
+        .await
+        .map_err(|e| CoreError::coded("SCRIPT_PANIC", format!("script task failed: {e}")))?
+}
+
+#[cfg(feature = "scripting")]
+fn run_script_blocking(
+    client: Arc<AndroidClient>,
+    code: &str,
+    opts: ScriptRunOptions,
+    handle: tokio::runtime::Handle,
+) -> CoreResult<ScriptRunResult> {
+    use rquickjs::{Context, Function, Object, Runtime};
+    use std::sync::Mutex;
+
+    let started = Instant::now();
+    let timeout = Duration::from_secs_f64(opts.timeout_s.unwrap_or(30.0).clamp(0.1, 300.0));
+    let mem_bytes = opts.memory_mb.unwrap_or(64).clamp(4, 512) * 1024 * 1024;
+
+    let rt = Runtime::new().map_err(|e| {
+        CoreError::coded("SCRIPT_INIT", format!("QuickJS runtime init failed: {e}"))
+    })?;
+    rt.set_memory_limit(mem_bytes);
+    let deadline = Instant::now() + timeout;
+    rt.set_interrupt_handler(Some(Box::new(move || Instant::now() > deadline)));
+
+    let ctx = Context::full(&rt).map_err(|e| {
+        CoreError::coded("SCRIPT_INIT", format!("QuickJS context init failed: {e}"))
+    })?;
+
+    let logs: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let session_key = opts.session_key.clone();
+
+    let eval_result: CoreResult<Value> = ctx.with(|ctx| {
+        let globals = ctx.globals();
+        let args_json =
+            serde_json::to_string(&Value::Object(opts.args)).unwrap_or_else(|_| "{}".to_string());
+        let args_val: rquickjs::Value<'_> = ctx
+            .json_parse(args_json.as_bytes())
+            .map_err(|e| CoreError::coded("SCRIPT_ARGS", e.to_string()))?;
+        globals
+            .set("args", args_val)
+            .map_err(|e| CoreError::coded("SCRIPT_INIT", e.to_string()))?;
+
+        let client_cb = Arc::clone(&client);
+        let logs_cb = Arc::clone(&logs);
+        let handle_cb = handle.clone();
+        let sk_cb = session_key.clone();
+
+        let host_call = Function::new(ctx.clone(), move |method: String, raw_json: String| -> String {
+            let parsed: Value = serde_json::from_str(&raw_json).unwrap_or(Value::Null);
+            let res: CoreResult<Value> = match method.as_str() {
+                "log" => {
+                    let msg = parsed
+                        .as_str()
+                        .map(ToString::to_string)
+                        .unwrap_or_else(|| parsed.to_string());
+                    logs_cb.lock().unwrap().push(msg);
+                    Ok(Value::Null)
+                }
+                "sleep" => {
+                    let ms = parsed.as_u64().unwrap_or(100).min(30_000);
+                    std::thread::sleep(Duration::from_millis(ms));
+                    Ok(Value::Bool(true))
+                }
+                "status" => handle_cb.block_on(client_cb.status(None, sk_cb.as_deref())),
+                "observe" => {
+                    let mut o: ObserveOptions = serde_json::from_value(parsed).unwrap_or_default();
+                    o.include_image = false;
+                    handle_cb
+                        .block_on(client_cb.observe(&o))
+                        .map(|(obs, _)| obs)
+                }
+                "read" => {
+                    let app_only = parsed.get("app_only").and_then(Value::as_bool).unwrap_or(false);
+                    let inter = parsed.get("interactive_only").and_then(Value::as_bool).unwrap_or(false);
+                    handle_cb.block_on(client_cb.read(None, app_only, inter, false, false, Some(1500)))
+                }
+                "find" => {
+                    let sel = parsed.get("selector").unwrap_or(&parsed);
+                    handle_cb.block_on(client_cb.find(sel, None, false, None, false))
+                }
+                "act" => {
+                    let mut act: AndroidAction = match serde_json::from_value(parsed) {
+                        Ok(a) => a,
+                        Err(e) => return serde_json::json!({ "__err": e.to_string() }).to_string(),
+                    };
+                    if act.session_key.is_none() {
+                        act.session_key = sk_cb.clone();
+                    }
+                    handle_cb.block_on(client_cb.act(&act))
+                }
+                other => Err(CoreError::coded(
+                    "UNKNOWN_HOST_CALL",
+                    format!("unknown host call {other}"),
+                )),
+            };
+            match res {
+                Ok(val) => serde_json::json!({ "__ok": val }).to_string(),
+                Err(err) => serde_json::json!({ "__err": err.to_string() }).to_string(),
+            }
+        })
+        .map_err(|e| CoreError::coded("SCRIPT_INIT", e.to_string()))?;
+
+        globals
+            .set("__host_call", host_call)
+            .map_err(|e| CoreError::coded("SCRIPT_INIT", e.to_string()))?;
+
+        let shim = r#"
+        function __unwrap(raw) {
+            const parsed = JSON.parse(raw);
+            if (Object.prototype.hasOwnProperty.call(parsed, "__err")) {
+                throw new Error(parsed.__err);
+            }
+            return parsed.__ok;
+        }
+        const __sdk = {
+            status() { return __unwrap(__host_call("status", "{}")); },
+            observe(opts) { return __unwrap(__host_call("observe", JSON.stringify(opts || {}))); },
+            read(opts) { return __unwrap(__host_call("read", JSON.stringify(opts || {}))); },
+            find(selector) { return __unwrap(__host_call("find", JSON.stringify({ selector }))); },
+            act(req) { return __unwrap(__host_call("act", JSON.stringify(req || {}))); },
+            tap(target) {
+                const req = typeof target === "string" ? { action: "tap", selector: target } : Object.assign({ action: "tap" }, target || {});
+                return this.act(req);
+            },
+            type(text, opts) { return this.act(Object.assign({ action: "type_text", text }, opts || {})); },
+            swipe(direction, opts) { return this.act(Object.assign({ action: "swipe", direction }, opts || {})); },
+            scroll(direction, opts) { return this.act(Object.assign({ action: "scroll", direction }, opts || {})); },
+            key(key, count) { return this.act({ action: "press_key", key, count: count || 1 }); },
+            button(button) { return this.act({ action: "press_button", button }); },
+            home() { return this.act({ action: "home" }); },
+            back() { return this.act({ action: "back" }); },
+            launch(pkg) { return this.act({ action: "launch_app", package: pkg }); },
+            sleep(ms) { return __unwrap(__host_call("sleep", JSON.stringify(ms || 100))); },
+            log(...parts) { return __unwrap(__host_call("log", JSON.stringify(parts.map(String).join(" ")))); },
+        };
+        globalThis.android = __sdk;
+        globalThis.phone = __sdk;
+        globalThis.console = { log: (...a) => android.log(...a) };
+        "#;
+        let _: rquickjs::Value<'_> = ctx
+            .eval(shim)
+            .map_err(|e| CoreError::coded("SCRIPT_SHIM", format!("QuickJS shim error: {e}")))?;
+
+        let val: rquickjs::Value<'_> = ctx.eval(code).map_err(|e| {
+            let detail = ctx
+                .catch()
+                .as_exception()
+                .and_then(|ex| ex.message())
+                .unwrap_or_else(|| e.to_string());
+            CoreError::coded("SCRIPT_ERROR", detail)
+        })?;
+
+        let _ = Object::new(ctx.clone());
+        let json_str = ctx
+            .json_stringify(val)
+            .map_err(|e| CoreError::coded("SCRIPT_RESULT", e.to_string()))?
+            .and_then(|s| s.to_string().ok())
+            .unwrap_or_else(|| "null".to_string());
+        let out_val: Value = serde_json::from_str(&json_str).unwrap_or(Value::Null);
+        Ok(out_val)
+    });
+
+    let value = eval_result?;
+    let collected_logs = logs.lock().unwrap().clone();
+    Ok(ScriptRunResult {
+        ok: true,
+        value,
+        logs: collected_logs,
+        elapsed_ms: started.elapsed().as_millis() as u64,
+    })
+}
+
+#[cfg(not(feature = "scripting"))]
+pub async fn run_script(
+    _client: Arc<AndroidClient>,
+    _code: String,
+    _opts: ScriptRunOptions,
+) -> CoreResult<ScriptRunResult> {
+    Err(CoreError::coded(
+        "SCRIPTING_DISABLED",
+        "Built without the `scripting` (QuickJS) feature.",
+    ))
+}
+
+#[cfg(all(test, feature = "scripting"))]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn executes_quickjs_code_mode_script_against_mock_android() {
+        let tmp = tempfile::tempdir().unwrap();
+        let client = Arc::new(AndroidClient::mock(
+            true,
+            false,
+            false,
+            None,
+            Some(tmp.path()),
+        ));
+        let mut args = Map::new();
+        args.insert("target".into(), Value::String("Wi-Fi".into()));
+
+        let res = run_script(
+            client,
+            r#"
+            android.log("checking android status");
+            const st = android.status();
+            const found = android.find(args.target);
+            const tapRes = android.tap({ selector: args.target });
+            ({ serial: st.serial, found_count: found.count, tap_ok: tapRes.ok });
+            "#
+            .to_string(),
+            ScriptRunOptions {
+                args,
+                timeout_s: Some(10.0),
+                memory_mb: Some(32),
+                session_key: None,
+            },
+        )
+        .await
+        .unwrap();
+
+        assert!(res.ok);
+        assert_eq!(res.logs, vec!["checking android status"]);
+        assert_eq!(res.value["found_count"], 1);
+        assert_eq!(res.value["tap_ok"], true);
+    }
+}

@@ -1,0 +1,9 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/agent-galaxy-protocol",
+    "crates/agent-galaxy-vision",
+    "crates/agent-galaxy-core",
+    "crates/agent-galaxy-mcp",
+    "crates/agent-galaxy-cli",
+]
