@@ -196,7 +196,9 @@ pub async fn locate_on_device(
 /// when it is risky; otherwise the description itself is checked.
 pub fn gate_label(description: &str, located: &Value) -> String {
     let under = located["element"]["label"].as_str().unwrap_or("").trim();
-    if !under.is_empty() && crate::policy::risky_keyword(under).is_some() {
+    // Text inside an input is the user's own query ("초기화" typed into search), not a control to press.
+    let is_input = located["element"]["role"].as_str().is_some_and(|r| r == "input");
+    if !under.is_empty() && !is_input && crate::policy::risky_keyword(under).is_some() {
         under.to_string()
     } else {
         description.to_string()

@@ -1129,6 +1129,9 @@ impl AndroidBackend for AdbBackend {
         };
 
         if let Some(comp) = resolved_comp {
+            // `adb shell` joins args into one device-shell command line: inner-class activities such as
+            // YouTube's `.app.honeycomb.Shell$HomeActivity` lose `$HomeActivity` to expansion unless quoted.
+            let comp = format!("'{}'", comp.replace('\'', ""));
             let args: Vec<&str> = if kill_existing {
                 vec!["am", "start", "-W", "-S", "-f", "0x10008000", "-n", &comp]
             } else {
