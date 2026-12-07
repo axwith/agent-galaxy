@@ -10,11 +10,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
-from agent_galaxy.adb import AdbDevice
+from agent_galaxy import u2_backend
+from agent_galaxy.adb import AdbDevice, AdbError
 from agent_galaxy.elements import UiElement, normalize_ref, renumber
 from agent_galaxy.fuse import fuse, tree_coverage_gap
 from agent_galaxy.policy import ControlPolicy, ControlPolicyError
-from agent_galaxy.tree import capture_xml, parse_tree
+from agent_galaxy.tree import capture_xml, field_text, parse_tree
+
+BACKEND_ENV_VAR = "AGENT_GALAXY_BACKEND"
+BACKENDS = ("auto", "adb", "u2")
 
 
 def default_state_dir() -> Path:
@@ -33,7 +37,15 @@ class AndroidSession:
         allow_control: bool = False,
         dry_run: bool = False,
         state_dir: Optional[Path] = None,
+        backend: Optional[str] = None,
     ) -> None:
+        """backend: auto (uiautomator2 when installed and reachable, else adb) | adb | u2.
+        Defaults to $AGENT_GALAXY_BACKEND, then auto."""
+        backend = (backend or os.environ.get(BACKEND_ENV_VAR, "").strip() or "auto").lower()
+        if backend not in BACKENDS:
+            raise ValueError(f"backend must be one of {BACKENDS}, got {backend!r}")
+        self.backend = backend
+        self._u2_error: Optional[str] = None
         self.state_dir = Path(state_dir) if state_dir else default_state_dir()
         self.state_dir.mkdir(parents=True, exist_ok=True)
         os.chmod(self.state_dir, 0o700)
@@ -46,6 +58,35 @@ class AndroidSession:
         if self._dev is None:
             self._dev = AdbDevice(self._serial)
         return self._dev
+
+    # --- backend ----------------------------------------------------------
+    def _u2_ready(self) -> bool:
+        """Whether to use uiautomator2 now. `u2` insists (errors surface); `auto` falls back quietly."""
+        if self.backend == "adb" or self._u2_error:
+            return False
+        if self.backend == "auto" and not u2_backend.is_available():
+            return False
+        try:
+            u2_backend.connect(self.dev.serial)
+            return True
+        except u2_backend.U2Error as exc:
+            if self.backend == "u2":
+                raise
+            self._u2_error = str(exc)
+            return False
+
+    def _capture_tree_xml(self, notes: list[str]) -> tuple[str, str]:
+        if self._u2_ready():
+            try:
+                return u2_backend.dump_hierarchy(self.dev.serial), "u2"
+            except Exception as exc:
+                if self.backend == "u2":
+                    raise
+                self._u2_error = str(exc)
+                notes.append(f"u2 tree failed, used adb: {exc}")
+        elif self._u2_error and self.backend == "auto":
+            notes.append(f"u2 unavailable, used adb: {self._u2_error}")
+        return capture_xml(self.dev), "adb"
 
     @property
     def _obs_file(self) -> Path:
@@ -75,15 +116,19 @@ class AndroidSession:
         vision_els: list[UiElement] = []
         notes: list[str] = []
 
+        backend_used = None
         if mode in ("tree", "auto"):
+            if self.backend == "u2":
+                self._u2_ready()  # an explicit u2 request that cannot be met is an error, not a note
             t = time.perf_counter()
             for attempt in range(3):
                 try:
-                    tree_els = parse_tree(capture_xml(self.dev), screen_w=width, screen_h=height)
+                    xml, backend_used = self._capture_tree_xml(notes)
+                    tree_els = parse_tree(xml, screen_w=width, screen_h=height)
                 except Exception as exc:  # tree can fail on secure/animating windows; vision still works
                     notes.append(f"tree capture failed: {exc}")
                     break
-                # The tree takes ~2-3s; if the screen moved meanwhile, screenshot and tree disagree.
+                # The adb tree takes ~2-3s; if the screen moved meanwhile, screenshot and tree disagree.
                 png2 = self.dev.screencap_png()
                 if hashlib.sha256(png2).hexdigest() == sha:
                     break
@@ -143,6 +188,7 @@ class AndroidSession:
             "locked": locked,
             "screen_on": screen_on,
             "mode": mode,
+            "backend": backend_used,
             "elements": [e.to_dict() for e in elements],
             "coverage": tree_coverage_gap(tree_els, vision_els) if vision_els else None,
             "timings": {**timings, "total_ms": round((time.perf_counter() - t0) * 1000, 1)},
@@ -261,13 +307,66 @@ class AndroidSession:
         return {"ok": True, "action": "swipe", "from": [x1, y1], "to": [x2, y2], "dry_run": self.policy.dry_run}
 
     def type_text(self, text: str, *, target: Optional[str] = None) -> dict[str, Any]:
+        field = self._observed_field(target) if target else None
         if target:
             self.tap(target)
             time.sleep(0.3)
-        method = None
+        res: dict[str, Any] = {"method": None, "verified": None}
         if self._gate("type_text", {"text": text}):
-            method = self.dev.type_text(text)
-        return {"ok": True, "action": "type_text", "length": len(text), "method": method, "dry_run": self.policy.dry_run}
+            res = self._enter_text(text, field)
+        return {"ok": True, "action": "type_text", "length": len(text), **res, "dry_run": self.policy.dry_run}
+
+    def _observed_field(self, target: str) -> Optional[dict[str, Any]]:
+        """Bounds (x1, y1, x2, y2) and resource-id of a ref target in the last observation."""
+        if "," in str(target):
+            return None
+        obs = self.last_observation() or {}
+        ref = normalize_ref(target)
+        for el in obs.get("elements", []):
+            if el["ref"] == ref and el.get("bounds"):
+                b = el["bounds"]
+                return {"bounds": (b["x"], b["y"], b["x"] + b["width"], b["y"] + b["height"]),
+                        "identifier": el.get("identifier")}
+        return None
+
+    def _enter_text(self, text: str, field: Optional[dict[str, Any]]) -> dict[str, Any]:
+        """u2 setText + read-back first; IME helper / `input text` when that is unavailable or does not stick.
+
+        With u2 the field ends up holding exactly `text` (setText replaces); the IME path types at the cursor.
+        """
+        bounds = field["bounds"] if field else None
+        rid = field.get("identifier") if field else None
+        note = None
+        if self._u2_ready():
+            serial = self.dev.serial
+            try:
+                u2_backend.set_text(serial, bounds, text, resource_id=rid)
+                if self._read_back(text, bounds, rid):
+                    return {"method": "u2_set_text", "verified": True}
+                note = "u2 setText did not stick; fell back"
+                u2_backend.clear_text(serial, bounds, resource_id=rid)
+            except Exception as exc:
+                note = f"u2 setText failed ({exc}); fell back"
+            try:
+                method = self.dev.type_text(text)
+            except AdbError as exc:
+                raise AdbError(f"{exc} [{note}]") from exc
+            return {"method": method, "verified": self._read_back(text, bounds, rid, wait_s=0.6),
+                    "fallback_from": "u2_set_text", "note": note}
+        return {"method": self.dev.type_text(text), "verified": None}
+
+    def _read_back(self, text: str, bounds, rid: Optional[str], *, wait_s: float = 1.2) -> bool:
+        """Re-read the field from a fresh u2 tree until it shows `text` (setText can land a beat late)."""
+        deadline = time.monotonic() + wait_s
+        while True:
+            try:
+                if field_text(u2_backend.dump_hierarchy(self.dev.serial), bounds, rid) == text:
+                    return True
+            except Exception:
+                return False
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.2)
 
     def press_key(self, key: str) -> dict[str, Any]:
         if self._gate("press_key", {"key": key}):
@@ -327,4 +426,6 @@ class AndroidSession:
             "foreground_package": d.foreground_package(),
             "allow_control": self.policy.allow_control,
             "paused": self.policy.pause_state(),
+            "backend": self.backend,
+            "u2_installed": u2_backend.is_available(),
         }

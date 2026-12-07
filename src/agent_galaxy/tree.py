@@ -35,7 +35,11 @@ def capture_xml(dev: AdbDevice, *, timeout: float = 25.0) -> str:
     if start < 0:
         start = out.find("<hierarchy")
     if start < 0:
-        raise AdbError(f"uiautomator dump returned no XML: {out[:200]!r}")
+        # The dump's own output is discarded, so an empty result is the usual sign that another UiAutomation
+        # client (a uiautomator2 server) killed it.
+        hint = (" (another UiAutomation client such as a uiautomator2 server may hold the connection; "
+                "`agent-galaxy release` frees it)" if not out.strip() or "Killed" in out else "")
+        raise AdbError(f"uiautomator dump returned no XML: {out[:200]!r}{hint}")
     end = out.rfind("</hierarchy>")
     return out[start : end + len("</hierarchy>")] if end >= 0 else out[start:]
 
@@ -129,3 +133,29 @@ def parse_tree(xml_text: str, *, screen_w: int, screen_h: int) -> list[UiElement
 
     visit(root, False)
     return out
+
+
+def field_text(xml_text: str, bounds: Optional[tuple[int, int, int, int]], identifier: Optional[str] = None) -> Optional[str]:
+    """Current text of the field at `bounds` (x1, y1, x2, y2), or of the focused field when bounds is None.
+
+    Read from a fresh dump rather than the field's getText(): some apps answer getText with the
+    previous value for a moment after setText. Falls back to the only node with `identifier`.
+    """
+    root = ET.fromstring(xml_text)
+    by_id = []
+    for n in root.iter("node"):
+        b = _parse_bounds(n.get("bounds", ""))
+        if b is None:
+            continue
+        if bounds is None:
+            if n.get("focused") == "true" and "Text" in (n.get("class") or ""):
+                return n.get("text") or ""
+            continue
+        if (b.x, b.y, b.x2, b.y2) == tuple(bounds):
+            if n.get("class", "").endswith(("EditText", "AutoCompleteTextView")) or n.get("resource-id") == identifier:
+                return n.get("text") or ""
+        if identifier and n.get("resource-id") == identifier:
+            by_id.append(n)
+    if len(by_id) == 1:
+        return by_id[0].get("text") or ""
+    return None

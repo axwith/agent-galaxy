@@ -10,7 +10,7 @@ from typing import Any
 from agent_galaxy import __version__
 from agent_galaxy.adb import AdbError, list_devices
 from agent_galaxy.policy import ControlPolicyError
-from agent_galaxy.service import AndroidSession
+from agent_galaxy.service import BACKENDS, AndroidSession
 
 
 def _print(obj: Any, as_json: bool) -> None:
@@ -19,7 +19,7 @@ def _print(obj: Any, as_json: bool) -> None:
         return
     if isinstance(obj, dict) and "elements" in obj:
         print(f"{obj['observation_id']}  {obj['geometry']['width']}x{obj['geometry']['height']}  "
-              f"fg={obj.get('foreground_package')}  {obj['timings']}")
+              f"fg={obj.get('foreground_package')}  backend={obj.get('backend')}  {obj['timings']}")
         print(f"screenshot: {obj['screenshot_path']}")
         if obj.get("som_path"):
             print(f"som:        {obj['som_path']}")
@@ -44,12 +44,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--allow-control", action="store_true", help="authorize mutating actions (default read-only)")
     p.add_argument("--dry-run", action="store_true", help="run policy checks but do not touch the device")
     p.add_argument("--json", action="store_true", help="JSON output")
+    p.add_argument("--backend", choices=BACKENDS, default=None,
+                   help="tree/text backend: auto (uiautomator2 if installed, else adb), adb, u2 "
+                        "(default $AGENT_GALAXY_BACKEND or auto)")
     sub = p.add_subparsers(dest="cmd", required=True)
     _orig_add = sub.add_parser
 
     def _add(name, **kw):
         sp = _orig_add(name, **kw)
         sp.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="JSON output")
+        sp.add_argument("--backend", choices=BACKENDS, default=argparse.SUPPRESS, help="see global --backend")
         return sp
 
     sub.add_parser = _add  # type: ignore[method-assign]
@@ -73,7 +77,7 @@ def build_parser() -> argparse.ArgumentParser:
     sw = sub.add_parser("swipe", help="swipe up|down|left|right or x1,y1,x2,y2")
     sw.add_argument("spec")
     sw.add_argument("--duration-ms", type=int, default=350)
-    ty = sub.add_parser("type", help="type text (Unicode needs the IME helper)")
+    ty = sub.add_parser("type", help="type text (Unicode: u2 backend, or the IME helper)")
     ty.add_argument("text")
     ty.add_argument("--into", help="tap this target first")
     k = sub.add_parser("key", help="press a key: back, home, enter, recents, ...")
@@ -91,6 +95,7 @@ def build_parser() -> argparse.ArgumentParser:
     wa.add_argument("--timeout", type=float, default=120.0)
     ws = sub.add_parser("wait-stable", help="wait until the screen stops changing")
     ws.add_argument("--timeout", type=float, default=5.0)
+    sub.add_parser("release", help="stop the uiautomator2 server so plain `uiautomator dump` works again")
     si = sub.add_parser("setup-ime", help="install + verify the Unicode IME helper APK")
     si.add_argument("--apk", required=True)
     return p
@@ -107,7 +112,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "devices":
             _print([d.to_dict() for d in list_devices()], True)
             return 0
-        s = AndroidSession(args.serial, allow_control=args.allow_control, dry_run=args.dry_run)
+        s = AndroidSession(args.serial, allow_control=args.allow_control, dry_run=args.dry_run, backend=args.backend)
         if args.cmd == "status":
             res: Any = s.status()
         elif args.cmd == "observe":
@@ -146,6 +151,10 @@ def main(argv: list[str] | None = None) -> int:
             res = s.wait_auth(timeout_s=args.timeout)
         elif args.cmd == "wait-stable":
             res = s.wait_stable(timeout_s=args.timeout)
+        elif args.cmd == "release":
+            from agent_galaxy import u2_backend
+
+            res = {"ok": True, "released": u2_backend.release(s.dev.serial)}
         elif args.cmd == "setup-ime":
             s.dev.install_apk(args.apk)
             from agent_galaxy.adb import IME_HELPER_PACKAGE, IME_HELPER_SERVICE

@@ -15,7 +15,7 @@ from typing import Any, Optional
 from mcp.types import ImageContent, TextContent  # module level: FastMCP resolves string annotations here
 
 from agent_galaxy.policy import ControlPolicyError
-from agent_galaxy.service import AndroidSession
+from agent_galaxy.service import BACKENDS, AndroidSession
 
 
 def _inline_image(path: str, max_dim: int = 1024) -> str:
@@ -54,7 +54,8 @@ def build_server(session: AndroidSession):
             import json as _json
 
             return [TextContent(type="text", text=_json.dumps(exc.to_dict(), ensure_ascii=False))]
-        lines = [f"{rec['observation_id']} fg={rec.get('foreground_package')} {rec['geometry']}"]
+        lines = [f"{rec['observation_id']} fg={rec.get('foreground_package')} {rec['geometry']} "
+                 f"backend={rec.get('backend')} tree_ms={rec['timings'].get('tree_ms')}"]
         for el in rec["elements"]:
             lines.append(f"{int(el['ref'][2:]):04d} {el['ref']} {el['role']} {el['label'][:60]!r} @{el['center']['x']},{el['center']['y']}")
         out: list[TextContent | ImageContent] = [TextContent(type="text", text="\n".join(lines))]
@@ -89,7 +90,10 @@ def build_server(session: AndroidSession):
     @mcp.tool()
     @guarded
     def android_type(text: str, target: Optional[str] = None) -> dict:
-        """Type text into the focused field (or tap `target` first). Unicode needs the IME helper."""
+        """Type text into the focused field (or tap `target` first).
+
+        With the u2 backend the field is set to exactly `text` (Korean/emoji, no IME APK) and read back:
+        `verified` tells whether the field now shows it. Otherwise Unicode needs the IME helper."""
         return session.type_text(text, target=target)
 
     @mcp.tool()
@@ -130,8 +134,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("-s", "--serial")
     p.add_argument("--allow-control", action="store_true")
     p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--backend", choices=BACKENDS, default=None, help="auto | adb | u2 (default $AGENT_GALAXY_BACKEND or auto)")
     a = p.parse_args(argv)
-    build_server(AndroidSession(a.serial, allow_control=a.allow_control, dry_run=a.dry_run)).run()
+    build_server(AndroidSession(a.serial, allow_control=a.allow_control, dry_run=a.dry_run, backend=a.backend)).run()
     return 0
 
 
