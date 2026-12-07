@@ -410,15 +410,27 @@ impl AdbClient {
         // `adb-XXXX._adb-tls-connect._tcp` alias). Collapse by hardware serial (`ro.serialno`;
         // `adb get-serialno` echoes the transport name), and prefer physical phones over emulators.
         // Observed on a Galaxy A53 / Android 16, 2026-12-07.
+        let mut probes = tokio::task::JoinSet::new();
+        for (i, d) in online.iter().enumerate() {
+            let me = self.clone();
+            let serial = d.serial.clone();
+            probes.spawn(async move {
+                let hw = me
+                    .shell(&serial, &["getprop", "ro.serialno"], Duration::from_secs(5))
+                    .await
+                    .map(|s| s.trim().to_string())
+                    .ok()
+                    .filter(|s| !s.is_empty());
+                (i, hw)
+            });
+        }
+        let mut hw_by_idx: Vec<Option<String>> = vec![None; online.len()];
+        while let Some(Ok((i, hw))) = probes.join_next().await {
+            hw_by_idx[i] = hw;
+        }
         let mut groups: Vec<(String, Vec<&AdbDevice>)> = Vec::new();
-        for d in &online {
-            let hw = self
-                .shell(&d.serial, &["getprop", "ro.serialno"], Duration::from_secs(5))
-                .await
-                .map(|s| s.trim().to_string())
-                .ok()
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| d.serial.clone());
+        for (i, d) in online.iter().enumerate() {
+            let hw = hw_by_idx[i].clone().unwrap_or_else(|| d.serial.clone());
             match groups.iter_mut().find(|(k, _)| *k == hw) {
                 Some((_, v)) => v.push(d),
                 None => groups.push((hw, vec![d])),
@@ -489,6 +501,24 @@ impl AdbClient {
         prefer_raw: bool,
         timeout: Duration,
     ) -> ProtocolResult<(Vec<u8>, u32, u32, String)> {
+        // Fastest path: `screencap -j` (JPEG, undocumented but present on Android 14-16). Over Wireless ADB on a
+        // Galaxy A53 it took 0.45-0.6 s for ~1 MB, vs 2.4 s for `-p` PNG (2.5 MB) and 4.0 s for raw RGBA (10 MB).
+        // Decode and re-encode as a fast PNG on the host so downstream code (SoM, grounding) is unchanged.
+        if std::env::var("AGENT_GALAXY_NO_JPEG_CAPTURE").is_err() {
+            if let Ok(jpg) = self.exec_out(serial, &["screencap", "-j"], timeout).await {
+                if jpg.len() > 4 && jpg[0] == 0xFF && jpg[1] == 0xD8 {
+                    if let Ok(img) = image::load_from_memory_with_format(&jpg, image::ImageFormat::Jpeg) {
+                        let rgb = img.to_rgb8();
+                        let (w, h) = (rgb.width(), rgb.height());
+                        let mut out = Vec::with_capacity(rgb.len() / 4);
+                        let enc = PngEncoder::new_with_quality(&mut out, CompressionType::Fast, PngFilter::NoFilter);
+                        if enc.write_image(rgb.as_raw(), w, h, ColorType::Rgb8.into()).is_ok() {
+                            return Ok((out, w, h, "jpeg_screencap".into()));
+                        }
+                    }
+                }
+            }
+        }
         if prefer_raw {
             if let Ok(raw) = self.exec_out(serial, &["screencap"], timeout).await {
                 if let Ok((png, w, h)) = decode_raw_screencap_to_png(&raw) {

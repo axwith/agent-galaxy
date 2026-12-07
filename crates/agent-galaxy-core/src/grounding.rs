@@ -171,12 +171,10 @@ pub async fn locate_on_device(
     let path = obs["image_path"].as_str().map(std::path::PathBuf::from).unwrap_or(shot);
     let png = std::fs::read(&path)
         .map_err(|e| CoreError::coded("GROUNDING_ERROR", format!("read {}: {e}", path.display())))?;
-    let pt = locate(&png, instruction).await?;
-    let element = client
-        .read(serial, false, false, false, false, None)
-        .await
-        .ok()
-        .and_then(|ax| element_at(&ax, pt.x, pt.y));
+    // Model inference (~1 s) and the AX read (~0.8-2 s) are independent: overlap them.
+    let (pt, ax) = tokio::join!(locate(&png, instruction), client.read(serial, false, false, false, false, None));
+    let pt = pt?;
+    let element = ax.ok().and_then(|ax| element_at(&ax, pt.x, pt.y));
     Ok(json!({
         "ok": true,
         "outcome": "done",

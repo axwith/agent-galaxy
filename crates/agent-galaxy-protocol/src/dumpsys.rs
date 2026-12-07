@@ -256,6 +256,15 @@ pub fn parse_auth_state(
         }
     }
 
+    // One UI 8.5 / Android 16: the legacy flags can be absent; `dumpsys window policy` still reports
+    // `KeyguardStateMonitor ... mIsShowing=true` (contributed in PR #1 by Bongrak).
+    if let Some(i) = policy_out.find("KeyguardStateMonitor") {
+        let section: String = policy_out[i..].lines().take(12).collect::<Vec<_>>().join("\n");
+        if section.contains("mIsShowing=true") {
+            push_unique(&mut lock_reasons, "policy:KeyguardStateMonitor.mIsShowing".into());
+        }
+    }
+
     if trust_out.contains("isDeviceLocked=true")
         || trust_out.contains("deviceLocked=true")
         || trust_out.contains("deviceLocked=1")

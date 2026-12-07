@@ -841,6 +841,13 @@ async fn run_cli(cli: Cli) -> i32 {
     }
 
     let client = build_client(&cli, &rt_dir);
+    // Reuse a running daemon's warm helper session for device reads/acts (`agent-galaxy daemon start`).
+    if !cli.no_daemon && !cli.mock {
+        let ep = default_ipc_endpoint(Some(&rt_dir));
+        if daemon_is_alive(&ep).await {
+            client.set_remote(Some(ep));
+        }
+    }
     let res = dispatch_command(Arc::clone(&client), &cli, sess_key.as_deref()).await;
     client.sleep_session().await;
     finish_result(cmd_name, res, &cli)

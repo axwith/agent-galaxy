@@ -107,7 +107,62 @@ pub const RISKY_LABEL_KEYWORDS: &[&str] = &[
     "pay now",
     "place order",
     "confirm payment",
+    // Messaging / outward actions (PR #1 by Bongrak): a tap here talks to the outside world.
+    "전송",
+    "보내기",
+    "전화 걸기",
+    "게시",
+    "등록",
+    "공유",
+    "허용",
+    "참여하기",
+    "신청하기",
+    "음성 검색",
+    "음성 입력",
+    "마이크",
+    "send",
+    "call",
+    "publish",
+    "share",
+    "allow",
+    "voice search",
+    "microphone",
+    "delete",
 ];
+
+/// Labels that contain a risky word but are themselves harmless (exact match, case-insensitive).
+pub const SAFE_EXACT_LABELS: &[&str] = &[
+    "검색창 지우기", "입력 지우기", "허용 안 함", "허용 안함", "거부", "취소", "게시판", "게시글",
+    "don't allow", "do not allow", "deny", "cancel",
+];
+
+/// Place-like compounds stripped before matching ("자유 게시판" is a board, not "post").
+const SAFE_COMPOUNDS: &[&str] = &["게시판", "게시글", "등록된 기기", "공유 폴더", "공유된 항목"];
+
+/// Risky keyword in `label`, honoring safe exact labels, safe compounds, and English word boundaries
+/// ("Calendar" must not match "call", "Shared albums" must not match "share" unless it is a whole word).
+pub fn risky_keyword(label: &str) -> Option<&'static str> {
+    let low = label.trim().to_lowercase();
+    if low.is_empty() || SAFE_EXACT_LABELS.iter().any(|s| low == s.to_lowercase()) {
+        return None;
+    }
+    let mut text = low.clone();
+    for c in SAFE_COMPOUNDS {
+        text = text.replace(c, " ");
+    }
+    RISKY_LABEL_KEYWORDS.iter().copied().find(|kw| {
+        let k = kw.to_lowercase();
+        if k.is_ascii() {
+            text.match_indices(&k).any(|(i, _)| {
+                let before = text[..i].chars().next_back();
+                let after = text[i + k.len()..].chars().next();
+                !before.is_some_and(|c| c.is_ascii_alphanumeric()) && !after.is_some_and(|c| c.is_ascii_alphanumeric())
+            })
+        } else {
+            text.contains(&k)
+        }
+    })
+}
 
 const READ_ONLY_ACTIONS: &[&str] = &[
     "devices",
@@ -190,18 +245,38 @@ impl ControlPolicy {
         }
     }
 
+    /// Pause state lives in `<runtime_dir>/paused.json` as well as memory: without a daemon every CLI call is a
+    /// new process, and an in-memory pause let the next `tap` through (Galaxy A53 run, 2026-12-07).
+    fn pause_file(&self) -> Option<PathBuf> {
+        self.audit_path.as_ref().and_then(|p| p.parent()).map(|d| d.join("paused.json"))
+    }
+
+    fn file_pause(&self) -> Option<Option<String>> {
+        let text = std::fs::read_to_string(self.pause_file()?).ok()?;
+        let v: serde_json::Value = serde_json::from_str(&text).unwrap_or(serde_json::Value::Null);
+        Some(v.get("reason").and_then(|r| r.as_str()).map(ToString::to_string))
+    }
+
     pub fn is_paused(&self) -> bool {
-        self.state.lock().unwrap().paused
+        self.state.lock().unwrap().paused || self.file_pause().is_some()
     }
 
     pub fn pause_reason(&self) -> Option<String> {
-        self.state.lock().unwrap().pause_reason.clone()
+        let mem = self.state.lock().unwrap().pause_reason.clone();
+        mem.or_else(|| self.file_pause().flatten())
     }
 
     pub fn pause(&self, reason: Option<String>) {
+        let reason = reason.or_else(|| Some("Paused for human takeover.".into()));
+        if let Some(pf) = self.pause_file() {
+            if let Some(dir) = pf.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            let _ = std::fs::write(&pf, serde_json::json!({ "paused": true, "reason": reason }).to_string());
+        }
         let mut st = self.state.lock().unwrap();
         st.paused = true;
-        st.pause_reason = reason.or_else(|| Some("Paused for human takeover.".into()));
+        st.pause_reason = reason;
     }
 
     /// Operator-only resume (`source == "cli"` / `operator_cli == true`). Rejects MCP with `OPERATOR_ONLY`.
@@ -211,6 +286,9 @@ impl ControlPolicy {
                 "OPERATOR_ONLY",
                 "`resume` is restricted to a local human operator running `agent-galaxy resume` and is never exposed over MCP.",
             ));
+        }
+        if let Some(pf) = self.pause_file() {
+            let _ = std::fs::remove_file(pf);
         }
         let mut st = self.state.lock().unwrap();
         st.paused = false;
@@ -344,11 +422,7 @@ impl ControlPolicy {
         // Risky UI label gate
         if !confirm_risky {
             if let Some(lbl) = target_label {
-                let lowered = lbl.to_ascii_lowercase();
-                if let Some(kw) = RISKY_LABEL_KEYWORDS
-                    .iter()
-                    .find(|k| lowered.contains(&k.to_ascii_lowercase()))
-                {
+                if let Some(kw) = risky_keyword(lbl) {
                     return Err(CoreError::policy_with_details(
                         "APPROVAL_REQUIRED",
                         format!(
@@ -458,6 +532,22 @@ fn redact_audit_value(val: &Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn risky_keywords_with_false_positive_guards() {
+        assert_eq!(risky_keyword("결제하기 버튼"), Some("결제"));
+        assert_eq!(risky_keyword("메시지 보내기"), Some("보내기"));
+        assert_eq!(risky_keyword("Send"), Some("send"));
+        assert_eq!(risky_keyword("Allow"), Some("allow"));
+        assert_eq!(risky_keyword("허용 안 함"), None);
+        assert_eq!(risky_keyword("Don't allow"), None);
+        assert_eq!(risky_keyword("취소"), None);
+        assert_eq!(risky_keyword("자유 게시판"), None);
+        assert_eq!(risky_keyword("등록된 기기"), None);
+        assert_eq!(risky_keyword("Calendar"), None);
+        assert_eq!(risky_keyword("Resend code"), None);
+        assert_eq!(risky_keyword("설정 검색"), None);
+    }
 
     #[test]
     fn enforces_read_only_financial_scope_uri_and_audit_redaction() {

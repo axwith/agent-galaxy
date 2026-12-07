@@ -52,6 +52,10 @@ pub trait AndroidBackend: Send + Sync {
     async fn resolve_serial(&self, explicit: Option<&str>) -> CoreResult<String>;
     async fn get_geometry(&self, serial: Option<&str>) -> CoreResult<ScreenGeometry>;
     async fn get_foreground_state(&self, serial: Option<&str>) -> CoreResult<ForegroundState>;
+    /// Cheap call probe used by every mutating action (one `dumpsys telephony.registry`). Default: no telephony.
+    async fn in_call(&self, _serial: Option<&str>) -> bool {
+        false
+    }
     async fn get_flag_secure_state(&self, serial: Option<&str>) -> CoreResult<FlagSecureState>;
     async fn get_status(&self, serial: Option<&str>) -> CoreResult<DeviceStatus>;
     async fn list_apps(
@@ -301,6 +305,15 @@ impl AndroidBackend for AdbBackend {
         ))
     }
 
+    async fn in_call(&self, serial: Option<&str>) -> bool {
+        let Ok(target) = self.resolve_serial(serial).await else {
+            return false;
+        };
+        let tel = self.shell_optional(&target, &["dumpsys", "telephony.registry"], 4).await;
+        // Any SIM with mCallState != 0 (1 ringing, 2 off-hook); devices without telephony report nothing.
+        parse_call_state(&tel, "").in_call
+    }
+
     async fn get_foreground_state(&self, serial: Option<&str>) -> CoreResult<ForegroundState> {
         let target = self.resolve_serial(serial).await?;
         let activities_out = self
@@ -415,16 +428,16 @@ impl AndroidBackend for AdbBackend {
         timeout: Option<Duration>,
     ) -> CoreResult<ScreenCapture> {
         let target = self.resolve_serial(serial).await?;
-        let geometry = self.get_geometry(Some(&target)).await?;
-        let foreground = self.get_foreground_state(Some(&target)).await?;
-        let secure_state = self.get_flag_secure_state(Some(&target)).await?;
-
         let cap_timeout = timeout.unwrap_or(Duration::from_secs(10));
-        match self
-            .adb
-            .screencap_png(&target, prefer_raw, cap_timeout)
-            .await
-        {
+        // Independent device round-trips: run them concurrently (each dumpsys is ~0.2-0.3 s over Wi-Fi).
+        let (geometry, foreground, secure_state, shot) = tokio::join!(
+            self.get_geometry(Some(&target)),
+            self.get_foreground_state(Some(&target)),
+            self.get_flag_secure_state(Some(&target)),
+            self.adb.screencap_png(&target, prefer_raw, cap_timeout),
+        );
+        let (geometry, foreground, secure_state) = (geometry?, foreground?, secure_state?);
+        match shot {
             Ok((png_bytes, w, h, fmt)) => {
                 let eff_geom = if w != geometry.width || h != geometry.height {
                     ScreenGeometry::new(w, h, geometry.density_dpi, geometry.rotation)
@@ -909,17 +922,30 @@ impl AndroidBackend for AdbBackend {
         // key-event level, which reported ok=true while no text landed (Galaxy A53, 2026-12-07).
         // Explicit methods (pasteboard/set_text/hid) skip this for custom-drawn inputs.
         if method == "auto" {
-            if let Ok(dump) = self
-                .dump_ax_tree(Some(&target), false, false, Some(Duration::from_secs(5)))
-                .await
-            {
-                let has_focused_input = dump.nodes.iter().any(|n| n.focused && n.role == "input");
-                if !dump.nodes.is_empty() && !has_focused_input {
-                    return Err(CoreError::coded(
-                        "NO_FOCUSED_FIELD",
-                        "No focused text field: tap the input first (or pass an explicit --method to force).",
-                    ));
+            // Focus lands a few hundred ms after the tap that opened the field (Chrome omnibox), so
+            // re-check briefly before failing closed.
+            let mut seen_tree = false;
+            let mut focused = false;
+            for attempt in 0..4 {
+                if let Ok(dump) = self
+                    .dump_ax_tree(Some(&target), false, false, Some(Duration::from_secs(5)))
+                    .await
+                {
+                    seen_tree |= !dump.nodes.is_empty();
+                    if dump.nodes.iter().any(|n| n.focused && n.role == "input") {
+                        focused = true;
+                        break;
+                    }
                 }
+                if attempt < 3 {
+                    tokio::time::sleep(Duration::from_millis(350)).await;
+                }
+            }
+            if seen_tree && !focused {
+                return Err(CoreError::coded(
+                    "NO_FOCUSED_FIELD",
+                    "No focused text field: tap the input first (or pass an explicit --method to force).",
+                ));
             }
         }
         if clear {

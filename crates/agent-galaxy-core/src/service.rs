@@ -199,6 +199,7 @@ struct CachedObservation {
     observation_id: String,
     sha256: String,
     elements: Vec<UiElement>,
+    foreground_package: Option<String>,
 }
 
 /// Embeddable async Source-of-Truth client for physical Android devices and `--mock`.
@@ -214,6 +215,10 @@ pub struct AndroidClient {
     obs_seq: AtomicU64,
     last_obs: Mutex<Option<CachedObservation>>,
     prior_zen: Mutex<HashMap<String, String>>,
+    /// When set (CLI with a live daemon), device requests are forwarded over IPC so the daemon's warm helper
+    /// session is reused: the helper DEX accepts one connection per process, so a fresh CLI process otherwise
+    /// pays ~1-2 s to push/spawn it again.
+    remote: Mutex<Option<PathBuf>>,
 }
 
 impl AndroidClient {
@@ -291,7 +296,17 @@ impl AndroidClient {
             obs_seq: AtomicU64::new(0),
             last_obs: Mutex::new(None),
             prior_zen: Mutex::new(HashMap::new()),
+            remote: Mutex::new(None),
         }
+    }
+
+    /// Forward status/read/find/observe/act to a running daemon at `endpoint` (CLI only; never set in the daemon).
+    pub fn set_remote(&self, endpoint: Option<PathBuf>) {
+        *self.remote.lock().unwrap() = endpoint;
+    }
+
+    fn remote_ep(&self) -> Option<PathBuf> {
+        self.remote.lock().unwrap().clone()
     }
 
     pub fn policy(&self) -> &ControlPolicy {
@@ -439,6 +454,9 @@ impl AndroidClient {
         serial: Option<&str>,
         session_key: Option<&str>,
     ) -> CoreResult<Value> {
+        if let Some(ep) = self.remote_ep() {
+            return crate::ipc::call_ipc(&ep, "status", json!({ "serial": serial, "session_key": session_key })).await;
+        }
         let st = self.backend.get_status(self.eff_serial(serial)).await?;
         let lock = self.control_lock.status(session_key)?;
         let last_obs_id = self
@@ -537,6 +555,15 @@ impl AndroidClient {
         include_raw: bool,
         max_elements: Option<usize>,
     ) -> CoreResult<Value> {
+        if let Some(ep) = self.remote_ep() {
+            return crate::ipc::call_ipc(
+                &ep,
+                "read",
+                json!({ "serial": serial, "app_only": app_only, "interactive_only": interactive_only,
+                        "include_empty": include_empty, "raw": include_raw, "max_elements": max_elements }),
+            )
+            .await;
+        }
         let ax = self
             .backend
             .dump_ax_tree(
@@ -578,6 +605,14 @@ impl AndroidClient {
         limit: Option<usize>,
         unique: bool,
     ) -> CoreResult<Value> {
+        if let Some(ep) = self.remote_ep() {
+            return crate::ipc::call_ipc(
+                &ep,
+                "find",
+                json!({ "selector": selector, "serial": serial, "include_empty": include_empty, "limit": limit, "unique": unique }),
+            )
+            .await;
+        }
         let query = SelectorQuery::parse_value(selector)?;
         let ax = self
             .backend
@@ -616,6 +651,12 @@ impl AndroidClient {
         &self,
         opts: &ObserveOptions,
     ) -> CoreResult<(Value, Option<InlineImageBlock>)> {
+        if let Some(ep) = self.remote_ep() {
+            if !opts.include_image {
+                let params = serde_json::to_value(opts).unwrap_or(Value::Null);
+                return Ok((crate::ipc::call_ipc(&ep, "observe", params).await?, None));
+            }
+        }
         let mode = opts
             .elements_mode
             .as_deref()
@@ -869,6 +910,7 @@ impl AndroidClient {
             observation_id: obs_id.clone(),
             sha256: sha256.clone(),
             elements: elements.clone(),
+            foreground_package: capture.foreground_package.clone(),
         });
 
         let mut payload = json!({
@@ -931,6 +973,13 @@ impl AndroidClient {
     /// `fill`, `press_key`, `press_button`, `home`, `back`, `rotate`, `launch_app`,
     /// `terminate_app`, `push_file`, `dnd`).
     pub async fn act(&self, req: &AndroidAction) -> CoreResult<Value> {
+        if let Some(ep) = self.remote_ep() {
+            // Client-side gate first: a CLI call without --allow-control must not mutate even if the daemon allows it.
+            let name = normalize_action_name(&req.action);
+            self.policy.check_action(&name, None, &[], None, None, true)?;
+            let params = serde_json::to_value(req).unwrap_or(Value::Null);
+            return crate::ipc::call_ipc(&ep, "act", params).await;
+        }
         let act_name = normalize_action_name(&req.action);
         let serial_opt = self.eff_serial(req.serial.as_deref());
 
@@ -959,10 +1008,22 @@ impl AndroidClient {
         }
 
         // Gather live foreground state for real-device financial/scope gates
-        let fg_pkgs = match self.backend.get_foreground_state(serial_opt).await {
+        let is_input = !matches!(act_name.as_str(), "press_key" | "press_button" | "home" | "back");
+        let (fg_res, in_call) = tokio::join!(self.backend.get_foreground_state(serial_opt), async {
+            if is_input { self.backend.in_call(serial_opt).await } else { false }
+        });
+        let fg_pkgs = match fg_res {
             Ok(fg) => fg.visible_packages,
             Err(_) => Vec::new(),
         };
+        // Never touch the screen during a call (PR #1 by Bongrak); keys like back/home stay allowed.
+        if in_call && !req.confirm_risky {
+            return Err(CoreError::policy_with_details(
+                "IN_CALL",
+                format!("Refusing '{act_name}' while a phone call is active; ask the human."),
+                json!({ "in_call": true }),
+            ));
+        }
 
         // Lock gate: never tap/type/launch behind the keyguard (apps opened "successfully" behind the
         // lock screen on a Galaxy A53). Only pay for a full status probe when SystemUI is in front.
@@ -1045,6 +1106,18 @@ impl AndroidClient {
             "tap" | "double_tap" | "long_press" | "fill"
         ) {
             if let Some(ref r) = req.element_ref {
+                // A popup / call screen / other app came to the front after `observe`: the ref now points at
+                // something else (PR #1 by Bongrak). Refuse unless the caller re-observes or confirms.
+                let obs_fg = self.last_obs.lock().unwrap().as_ref().and_then(|o| o.foreground_package.clone());
+                if let Some(ref was) = obs_fg {
+                    if !fg_pkgs.is_empty() && !fg_pkgs.iter().any(|p| p == was) && !req.confirm_risky {
+                        return Err(CoreError::policy_with_details(
+                            "STALE_OBSERVATION",
+                            format!("Foreground changed since observe ({was} -> {}); run `observe` again.", fg_pkgs.join(",")),
+                            json!({ "observed_foreground": was, "current_foreground": fg_pkgs }),
+                        ));
+                    }
+                }
                 let found = self.last_obs.lock().unwrap().as_ref().and_then(|o| {
                     o.elements
                         .iter()
@@ -1076,10 +1149,16 @@ impl AndroidClient {
                     resolved_label = Some(first.label.clone());
                 }
             } else if let (Some(rx), Some(ry)) = (req.x, req.y) {
-                let geom = self.backend.get_geometry(serial_opt).await?;
-                let space = CoordinateSpace::parse(req.coord_space.as_deref().unwrap_or("pixel"))?;
-                let dims = ScreenDimensions::new(geom.width, geom.height, geom.density_dpi);
-                resolved_xy = Some(dims.to_pixel(rx, ry, space)?);
+                let space_name = req.coord_space.as_deref().unwrap_or("pixel");
+                if space_name.eq_ignore_ascii_case("pixel") && rx >= 0.0 && ry >= 0.0 {
+                    // Pixel coordinates need no conversion: skip the geometry round-trip (~0.2 s over Wi-Fi).
+                    resolved_xy = Some((rx.round() as i32, ry.round() as i32));
+                } else {
+                    let geom = self.backend.get_geometry(serial_opt).await?;
+                    let space = CoordinateSpace::parse(space_name)?;
+                    let dims = ScreenDimensions::new(geom.width, geom.height, geom.density_dpi);
+                    resolved_xy = Some(dims.to_pixel(rx, ry, space)?);
+                }
             } else if let Some(ref lbl) = req.label {
                 let q = SelectorQuery::parse_str(lbl)?;
                 let ax = self
