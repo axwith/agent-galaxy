@@ -236,10 +236,20 @@ enum Commands {
         #[arg(long)]
         som: bool,
     },
-    /// Tap coordinates (`x y`), `@eN` ref, or AX selector (--allow-control).
+    /// Find a described element with the local UI-Venus model: `locate "파란색 확인 버튼"` (read-only).
+    Locate { instruction: String },
+    /// Manage the local UI-Venus model server: serve | status | stop.
+    Grounding {
+        #[arg(default_value = "status")]
+        action: String,
+    },
+    /// Tap coordinates (`x y`), `@eN` ref, AX selector, or `--find "설명"` via UI-Venus (--allow-control).
     Tap {
-        #[arg(required = true)]
+        #[arg(required_unless_present = "find")]
         targets: Vec<String>,
+        /// Natural-language description located with UI-Venus (also passed to the risky-label gate).
+        #[arg(long)]
+        find: Option<String>,
         #[arg(long, default_value = "pixel")]
         coord_space: String,
         #[arg(long)]
@@ -1050,8 +1060,11 @@ async fn dispatch_command(
                 })
                 .await
         }
+        Commands::Locate { instruction } => locate_cmd(&client, cli, instruction).await,
+        Commands::Grounding { action } => grounding_cmd(cli, action).await,
         Commands::Tap {
             targets,
+            find,
             coord_space,
             long,
             double,
@@ -1081,6 +1094,20 @@ async fn dispatch_command(
                 session_key: session_key.map(ToString::to_string),
                 ..Default::default()
             };
+            if let Some(desc) = find {
+                let loc = locate_cmd(&client, cli, desc).await?;
+                act.x = loc["x"].as_f64();
+                act.y = loc["y"].as_f64();
+                act.coord_space = Some("pixel".into());
+                // The description itself goes through the risky-label gate ("결제하기 버튼" -> APPROVAL_REQUIRED).
+                act.label = Some(desc.clone());
+                let mut res = client.act(&act).await?;
+                if let Value::Object(ref mut m) = res {
+                    m.insert("find".into(), json!(desc));
+                    m.insert("grounding".into(), loc);
+                }
+                return Ok(res);
+            }
             if targets.len() == 2 {
                 if let (Ok(x), Ok(y)) = (targets[0].parse::<f64>(), targets[1].parse::<f64>()) {
                     act.x = Some(x);
@@ -1521,5 +1548,72 @@ async fn dispatch_command(
                 .await
         }
         Commands::Schema { .. } | Commands::Daemon { .. } | Commands::Mcp { .. } => unreachable!(),
+    }
+}
+
+// ---------------------------------------------------------------- UI-Venus grounding
+
+/// Screenshot -> UI-Venus point -> smallest labeled AX element at it (shared with MCP via core::grounding).
+async fn locate_cmd(client: &Arc<AndroidClient>, cli: &Cli, instruction: &str) -> CoreResult<Value> {
+    let rt = resolve_runtime_dir(cli.runtime_dir.as_deref());
+    agent_galaxy_core::grounding::locate_on_device(client, cli.serial.as_deref(), &rt, instruction).await
+}
+
+/// `grounding serve|status|stop` — run `mlx_vlm.server` with UI-Venus in the background (Apple Silicon).
+async fn grounding_cmd(cli: &Cli, action: &str) -> CoreResult<Value> {
+    use agent_galaxy_core::grounding::{DEFAULT_MODEL, DEFAULT_URL, MODEL_ENV, URL_ENV};
+    let rt = resolve_runtime_dir(cli.runtime_dir.as_deref());
+    let pid_file = rt.join("grounding.pid");
+    let url = std::env::var(URL_ENV).unwrap_or_else(|_| DEFAULT_URL.into());
+    let model = std::env::var(MODEL_ENV).unwrap_or_else(|_| DEFAULT_MODEL.into());
+    let port = url.rsplit_once(':').and_then(|(_, p)| p.split('/').next()?.parse::<u16>().ok()).unwrap_or(8391);
+    let alive = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_ok();
+    match action {
+        "status" => Ok(json!({"ok": true, "outcome": "done", "running": alive, "url": url, "model": model})),
+        "stop" => {
+            let pid = std::fs::read_to_string(&pid_file).ok().and_then(|s| s.trim().parse::<i32>().ok());
+            if let Some(pid) = pid {
+                let _ = std::process::Command::new("kill").arg(pid.to_string()).status();
+                let _ = std::fs::remove_file(&pid_file);
+            }
+            Ok(json!({"ok": true, "outcome": "done", "stopped_pid": pid}))
+        }
+        "serve" => {
+            if alive {
+                return Ok(json!({"ok": true, "outcome": "done", "running": true, "already": true, "url": url}));
+            }
+            // Prefer a project venv, else uvx (downloads mlx-vlm once).
+            let launcher = std::env::var("AGENT_GALAXY_GROUNDING_CMD").ok();
+            let mut cmd = match launcher {
+                Some(c) => {
+                    let mut c2 = std::process::Command::new("sh");
+                    c2.arg("-c").arg(c);
+                    c2
+                }
+                None => {
+                    let mut c2 = std::process::Command::new("uvx");
+                    c2.args(["--from", "mlx-vlm>=0.8", "mlx_vlm.server", "--model", &model, "--host", "127.0.0.1",
+                             "--port", &port.to_string(), "--max-pixels", "1003520"]);
+                    c2
+                }
+            };
+            let log = std::fs::File::create(rt.join("grounding.log"))
+                .map_err(|e| CoreError::coded("GROUNDING_ERROR", e.to_string()))?;
+            let child = cmd
+                .stdout(log.try_clone().map_err(|e| CoreError::coded("GROUNDING_ERROR", e.to_string()))?)
+                .stderr(log)
+                .stdin(std::process::Stdio::null())
+                .spawn()
+                .map_err(|e| CoreError::coded("GROUNDING_UNAVAILABLE", format!("cannot start model server: {e}")))?;
+            let _ = std::fs::write(&pid_file, child.id().to_string());
+            for _ in 0..180 {
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                if tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_ok() {
+                    return Ok(json!({"ok": true, "outcome": "done", "running": true, "pid": child.id(), "url": url, "model": model}));
+                }
+            }
+            Err(CoreError::coded("GROUNDING_TIMEOUT", format!("model server did not come up; see {}", rt.join("grounding.log").display())))
+        }
+        other => Err(CoreError::coded("INVALID_PARAMS", format!("grounding action must be serve|status|stop, got {other:?}"))),
     }
 }

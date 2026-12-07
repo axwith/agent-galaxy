@@ -18,7 +18,7 @@ use uuid::Uuid;
 use crate::schema_compat::{SchemaProfile, validate_catalog};
 use crate::schemas::{
     ActParams, AppsParams, AxParams, BatchParams, ConnectParams, ControlLockParams, DevicesParams,
-    DiagnoseParams, DndParams, DoctorParams, EmptySessionParams, FindParams, LogcatParams,
+    DiagnoseParams, DndParams, DoctorParams, EmptySessionParams, FindParams, LocateParams, LogcatParams,
     McpToolDefinition, ObserveParams, PauseParams, PullParams, PushParams, ReadParams,
     RecordParams, ScriptParams, WaitAuthParams, WaitParams, WaitReadyParams,
     build_tool_definitions_for_profile, filter_tools,
@@ -351,8 +351,38 @@ impl McpServer {
                 };
                 self.client.observe(&opts).await
             }
+            "locate" => {
+                let p: LocateParams = serde_json::from_value(args)?;
+                let res = agent_galaxy_core::grounding::locate_on_device(
+                    &self.client,
+                    p.serial.as_deref(),
+                    self.client.runtime_dir(),
+                    &p.instruction,
+                )
+                .await?;
+                Ok((res, None))
+            }
             "act" => {
-                let p: ActParams = serde_json::from_value(args)?;
+                let mut p: ActParams = serde_json::from_value(args)?;
+                let mut grounding: Option<Value> = None;
+                if let Some(desc) = p.find.clone() {
+                    // Read-only grounding first; the description is passed as the label so the
+                    // risky-label gate sees "결제하기 버튼" even though the tap uses raw coordinates.
+                    let loc = agent_galaxy_core::grounding::locate_on_device(
+                        &self.client,
+                        p.serial.as_deref(),
+                        self.client.runtime_dir(),
+                        &desc,
+                    )
+                    .await?;
+                    p.x = loc["x"].as_f64();
+                    p.y = loc["y"].as_f64();
+                    p.coord_space = Some("pixel".into());
+                    p.element_ref = None;
+                    p.selector = None;
+                    p.label = Some(desc);
+                    grounding = Some(loc);
+                }
                 let act = AndroidAction {
                     action: p.action,
                     serial: p.serial,
@@ -392,7 +422,11 @@ impl McpServer {
                     remote_path: None,
                     session_key: p.session_key,
                 };
-                Ok((self.client.act(&act).await?, None))
+                let mut res = self.client.act(&act).await?;
+                if let (Some(g), Value::Object(m)) = (grounding, &mut res) {
+                    m.insert("grounding".into(), g);
+                }
+                Ok((res, None))
             }
             "push" => {
                 let p: PushParams = serde_json::from_value(args)?;
@@ -863,7 +897,7 @@ mod tests {
             Some(tmp.path()),
         ));
         let srv = McpServer::new(client, "android_", None, SchemaProfile::Gemini);
-        assert_eq!(srv.tools().len(), 25);
+        assert_eq!(srv.tools().len(), 26);
 
         let act_res = srv
             .call_tool("android_act", json!({ "action": "home" }))

@@ -392,7 +392,7 @@ mod tests {
     use crate::schemas::build_tool_definitions_for_profile;
 
     #[test]
-    fn all_25_tools_validate_cleanly_across_all_four_schema_profiles() {
+    fn all_26_tools_validate_cleanly_across_all_four_schema_profiles() {
         for profile in [
             SchemaProfile::StrictMcp,
             SchemaProfile::Gemini,
@@ -400,7 +400,7 @@ mod tests {
             SchemaProfile::OpenApi,
         ] {
             let catalog = build_tool_definitions_for_profile("android_", true, profile);
-            assert_eq!(catalog.len(), 25);
+            assert_eq!(catalog.len(), 26);
             assert!(!catalog.iter().any(|t| t.name.ends_with("resume")));
             let violations = validate_catalog(&catalog, profile);
             assert!(

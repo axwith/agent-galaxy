@@ -106,6 +106,14 @@ pub struct ReadParams {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+pub struct LocateParams {
+    /// What to find, in plain words ("설정 검색 버튼", "blue OK button").
+    pub instruction: String,
+    pub serial: Option<String>,
+    pub session_key: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 pub struct FindParams {
     /// Cross-platform selector DSL (e.g. 'label~="Wi-Fi" role=toggle checked=true').
     pub selector: String,
@@ -145,6 +153,8 @@ pub struct PullParams {
 pub struct ActParams {
     /// Action: tap, double_tap, long_press, fill, swipe, drag, scroll, type_text, press_key, press_button, home, back, rotate, launch_app, terminate_app, push_file.
     pub action: String,
+    /// Natural-language target ("파란색 확인 버튼") located with the local UI-Venus model; use when the element is not in the AX tree (canvas, games, WebView). Also checked by the risky-label gate.
+    pub find: Option<String>,
     pub serial: Option<String>,
     pub x: Option<f64>,
     pub y: Option<f64>,
@@ -364,6 +374,7 @@ pub fn build_tool_definitions_for_profile(
         t("doctor", "Run host prerequisites and optional Android device readiness diagnostics (including UIAUTOMATION_CONFLICT detection).".into(), schema_of::<DoctorParams>(profile)),
         t("read", "Read normalized Android Accessibility tree (embedded MIT helper DEX -> uiautomator fallback; passwords redacted).".into(), schema_of::<ReadParams>(profile)),
         t("find", "Find Android Accessibility elements matching a cross-platform selector DSL query.".into(), schema_of::<FindParams>(profile)),
+        t("locate", "Read-only: locate a described element on the current screen with the local UI-Venus model (no OCR). Returns pixel x,y and the AX element there. Needs `agent-galaxy grounding serve`.".into(), schema_of::<LocateParams>(profile)),
         t("logcat", "Start, cursor-read, inspect, or stop the resident Android logcat ring buffer.".into(), schema_of::<LogcatParams>(profile)),
         t("record", "Record the Android screen to an owner-only 0600 MP4 file (start, stop, status).".into(), schema_of::<RecordParams>(profile)),
         t("script", format!("Run an embedded QuickJS Code Mode automation script (`android.*` / `phone.*` SDK) in one call. ({ctrl_note})"), schema_of::<ScriptParams>(profile)),
