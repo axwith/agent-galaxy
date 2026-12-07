@@ -128,3 +128,37 @@ def test_cli_tap_find_parses():
 def test_cli_json_flag_after_subcommand():
     args = build_parser().parse_args(["status", "--json"])
     assert args.json is True
+
+
+ONEUI_85_LOCKED = """    KeyguardServiceDelegate
+      showing=true
+      KeyguardStateMonitor
+        mIsShowing=true
+"""
+
+
+def test_keyguard_reads_policy_state_monitor():
+    from agent_galaxy.adb import parse_keyguard_showing
+
+    assert parse_keyguard_showing(ONEUI_85_LOCKED)  # window flags missing, policy monitor says locked
+    assert parse_keyguard_showing("    isKeyguardShowing=true\n")
+    assert not parse_keyguard_showing("        mIsShowing=false\n    isKeyguardShowing=false\n")
+    assert not parse_keyguard_showing("")
+
+
+def test_in_call_any_sim():
+    from agent_galaxy.adb import parse_in_call
+
+    assert not parse_in_call("    mCallState=0\n    mCallState=0\n")
+    assert parse_in_call("    mCallState=0\n    mCallState=2\n")  # second SIM off-hook
+    assert parse_in_call("    mCallState=1\n")  # ringing
+    assert not parse_in_call("")  # no telephony (tablet / emulator)
+
+
+def test_cli_new_flags_parse():
+    a = build_parser().parse_args(["launch", "com.android.settings", "--clear-task", "--request-id", "r1"])
+    assert a.clear_task and a.request_id == "r1"
+    a = build_parser().parse_args(["tap", "@e3", "--observation-id", "obs-1", "--force"])
+    assert a.observation_id == "obs-1" and a.force
+    a = build_parser().parse_args(["clear", "--into", "@e2"])
+    assert a.into == "@e2"
