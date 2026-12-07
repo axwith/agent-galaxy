@@ -406,6 +406,35 @@ impl AdbClient {
                 "Connect a USB device with USB Debugging enabled or run `agent-galaxy connect`.",
             ));
         }
+        // Over Wireless Debugging one phone is listed twice (`ip:port` and the mDNS
+        // `adb-XXXX._adb-tls-connect._tcp` alias). Collapse by hardware serial (`ro.serialno`;
+        // `adb get-serialno` echoes the transport name), and prefer physical phones over emulators.
+        // Observed on a Galaxy A53 / Android 16, 2026-12-07.
+        let mut groups: Vec<(String, Vec<&AdbDevice>)> = Vec::new();
+        for d in &online {
+            let hw = self
+                .shell(&d.serial, &["getprop", "ro.serialno"], Duration::from_secs(5))
+                .await
+                .map(|s| s.trim().to_string())
+                .ok()
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| d.serial.clone());
+            match groups.iter_mut().find(|(k, _)| *k == hw) {
+                Some((_, v)) => v.push(d),
+                None => groups.push((hw, vec![d])),
+            }
+        }
+        let physical: Vec<&(String, Vec<&AdbDevice>)> = groups
+            .iter()
+            .filter(|(_, v)| v.iter().any(|d| d.transport != "emulator"))
+            .collect();
+        let pool: Vec<&(String, Vec<&AdbDevice>)> =
+            if physical.is_empty() { groups.iter().collect() } else { physical };
+        if pool.len() == 1 {
+            let mut cands = pool[0].1.clone();
+            cands.sort_by_key(|d| (d.serial.contains("._adb-tls-connect"), d.serial.clone()));
+            return Ok(cands[0].serial.clone());
+        }
         let list: Vec<&str> = online.iter().map(|d| d.serial.as_str()).collect();
         Err(ProtocolError::with_hint(
             "MULTIPLE_DEVICES",

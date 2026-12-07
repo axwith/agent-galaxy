@@ -964,6 +964,22 @@ impl AndroidClient {
             Err(_) => Vec::new(),
         };
 
+        // Lock gate: never tap/type/launch behind the keyguard (apps opened "successfully" behind the
+        // lock screen on a Galaxy A53). Only pay for a full status probe when SystemUI is in front.
+        if !matches!(act_name.as_str(), "press_key" | "press_button" | "home" | "back")
+            && fg_pkgs.iter().any(|p| p == "com.android.systemui")
+        {
+            if let Ok(st) = self.backend.get_status(serial_opt).await {
+                if st.locked || st.biometric_prompt {
+                    return Err(CoreError::policy_with_details(
+                        "AUTH_REQUIRED",
+                        "Device is locked or showing an auth prompt. Hand off to the human (`wait-auth`); never enter PIN/biometrics.".to_string(),
+                        json!({ "locked": st.locked, "biometric_prompt": st.biometric_prompt }),
+                    ));
+                }
+            }
+        }
+
         // Call-guard & banner-guard preflight
         if req.call_guard || req.banner_guard {
             if let Ok(st) = self.backend.get_status(serial_opt).await {

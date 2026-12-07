@@ -696,6 +696,21 @@ impl AndroidBackend for AdbBackend {
         duration_s: f64,
     ) -> CoreResult<Value> {
         let target = self.resolve_serial(serial).await?;
+        // A swipe across an open soft keyboard becomes gesture typing (Samsung Keyboard filled a
+        // search box with "⁵⁶⅚ㅆ…", 2026-12-07). Hide the keyboard first.
+        if let Ok(ime) = self
+            .adb
+            .shell(&target, &["dumpsys", "input_method"], Duration::from_secs(5))
+            .await
+        {
+            if ime.contains("mInputShown=true") || ime.contains("isInputShown=true") {
+                let _ = self
+                    .adb
+                    .shell(&target, &["input", "keyevent", "KEYCODE_BACK"], Duration::from_secs(5))
+                    .await;
+                tokio::time::sleep(Duration::from_millis(350)).await;
+            }
+        }
         let ms = (duration_s.clamp(0.05, 5.0) * 1000.0).round() as u64;
         let (a, b, c, d, m) = (
             x1.to_string(),
@@ -890,6 +905,23 @@ impl AndroidBackend for AdbBackend {
     ) -> CoreResult<Value> {
         let target = self.resolve_serial(serial).await?;
         let method = type_method.trim().to_ascii_lowercase();
+        // Fail closed when nothing is focused: a clipboard paste into no field still "succeeds" at the
+        // key-event level, which reported ok=true while no text landed (Galaxy A53, 2026-12-07).
+        // Explicit methods (pasteboard/set_text/hid) skip this for custom-drawn inputs.
+        if method == "auto" {
+            if let Ok(dump) = self
+                .dump_ax_tree(Some(&target), false, false, Some(Duration::from_secs(5)))
+                .await
+            {
+                let has_focused_input = dump.nodes.iter().any(|n| n.focused && n.role == "input");
+                if !dump.nodes.is_empty() && !has_focused_input {
+                    return Err(CoreError::coded(
+                        "NO_FOCUSED_FIELD",
+                        "No focused text field: tap the input first (or pass an explicit --method to force).",
+                    ));
+                }
+            }
+        }
         if clear {
             let ctrl_a = resolve_key_spec("ctrl+a")?;
             let _ = self.press_key(&ctrl_a, Some(&target), 1, 0.03).await;
