@@ -16,6 +16,34 @@ from agent_galaxy.fuse import fuse, tree_coverage_gap
 from agent_galaxy.policy import ControlPolicy, ControlPolicyError
 from agent_galaxy.tree import capture_xml, parse_tree
 
+MAX_REMEMBERED_REQUESTS = 500
+
+
+def _label_at_tap_point(el: dict[str, Any], elements: list[dict[str, Any]],
+                        point: Optional[tuple[int, int]] = None) -> Optional[str]:
+    """Label to risk-check for a tap at `point` (default: the element's centre).
+
+    A clickable container inherits its children's text, so Settings' search bar reads "검색 음성 검색"
+    because the mic button sits inside it. Text that belongs to another target nested inside this one,
+    away from the tap point, is not what the tap hits; drop it before the keyword check.
+    """
+    label = el.get("label")
+    b = el.get("bounds")
+    if not label or not b:
+        return label
+    cx, cy = point if point else (el["center"]["x"], el["center"]["y"])
+    for other in elements:
+        ob = other.get("bounds")
+        olabel = other.get("label") or ""
+        if other is el or not ob or not olabel or olabel not in label:
+            continue
+        inside = (ob["x"] >= b["x"] and ob["y"] >= b["y"] and ob["x"] + ob["width"] <= b["x"] + b["width"]
+                  and ob["y"] + ob["height"] <= b["y"] + b["height"])
+        under_tap = ob["x"] <= cx <= ob["x"] + ob["width"] and ob["y"] <= cy <= ob["y"] + ob["height"]
+        if inside and not under_tap and ob["width"] * ob["height"] < b["width"] * b["height"]:
+            label = " ".join(label.replace(olabel, " ").split())
+    return label or el.get("label")
+
 
 def default_state_dir() -> Path:
     explicit = os.environ.get("AGENT_GALAXY_STATE_DIR", "").strip()
@@ -170,27 +198,80 @@ class AndroidSession:
             raise ControlPolicyError("NO_OBSERVATION", "No observation yet; run observe first.")
         for el in obs["elements"]:
             if el["ref"] == ref:
-                return el["center"]["x"], el["center"]["y"], el.get("label")
+                return el["center"]["x"], el["center"]["y"], _label_at_tap_point(el, obs["elements"])
         raise ControlPolicyError("UNKNOWN_REF", f"{ref} not in last observation ({obs['observation_id']}).")
 
-    # --- actions --------------------------------------------------------
-    def _gate(self, action: str, params: dict[str, Any], *, confirm_risky: bool = False, label: Optional[str] = None) -> bool:
-        fg = None
-        locked = False
+    # --- request ids (idempotency) ---------------------------------------
+    @property
+    def _requests_file(self) -> Path:
+        return self.state_dir / "requests.json"
+
+    def _load_requests(self) -> dict[str, Any]:
         try:
-            fg = self.dev.foreground_package()
-            locked = self.dev.keyguard_showing()
-        except Exception:
-            pass
+            data = json.loads(self._requests_file.read_text())
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def _done_request(self, request_id: Optional[str]) -> Optional[dict[str, Any]]:
+        if not request_id:
+            return None
+        prev = self._load_requests().get(request_id)
+        if not prev:
+            return None
+        return {"ok": True, "skipped": True, "request_id": request_id, "action": prev.get("action"),
+                "done_at": prev.get("ts")}
+
+    def _record_request(self, request_id: Optional[str], action: str) -> None:
+        """Remember a request id that succeeded, so a retried tool call does not act twice."""
+        if not request_id or self.policy.dry_run:
+            return
+        data = self._load_requests()
+        data[request_id] = {"action": action, "serial": self.dev.serial, "ts": datetime.now(timezone.utc).isoformat()}
+        if len(data) > MAX_REMEMBERED_REQUESTS:
+            data = dict(list(data.items())[-MAX_REMEMBERED_REQUESTS:])
+        tmp = self._requests_file.with_suffix(".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as fp:
+            json.dump(data, fp, ensure_ascii=False)
+        os.replace(tmp, self._requests_file)
+
+    # --- actions --------------------------------------------------------
+    def _guard_state(self) -> dict[str, Any]:
+        """Foreground app, lock and call state; a failed probe never blocks (best effort, like before)."""
+        state: dict[str, Any] = {"foreground_package": None, "locked": False, "in_call": False}
+        for key, probe in (("foreground_package", "foreground_package"), ("locked", "keyguard_showing"),
+                           ("in_call", "in_call")):
+            try:
+                state[key] = getattr(self.dev, probe)()
+            except Exception:
+                pass
+        return state
+
+    def _gate(self, action: str, params: dict[str, Any], *, confirm_risky: bool = False, label: Optional[str] = None,
+              state: Optional[dict[str, Any]] = None) -> bool:
+        st = state if state is not None else self._guard_state()
         self.policy.check_target_label_risk(label, confirm_risky=confirm_risky)
-        reason = self.policy.check_action(action, params, foreground_package=fg, keyguard_showing=locked, confirm_risky=confirm_risky)
+        reason = self.policy.check_action(action, params, foreground_package=st["foreground_package"],
+                                          keyguard_showing=bool(st["locked"]), in_call=bool(st["in_call"]),
+                                          confirm_risky=confirm_risky)
         return reason != "dry_run_allowed"
 
-    def tap(self, target: str, *, confirm_risky: bool = False, long: bool = False) -> dict[str, Any]:
-        x, y, label = self.resolve(target)
+    def tap(self, target: str, *, confirm_risky: bool = False, long: bool = False, observation_id: Optional[str] = None,
+            force: bool = False, request_id: Optional[str] = None) -> dict[str, Any]:
         action = "long_press" if long else "tap"
-        if self._gate(action, {"x": x, "y": y, "target": target}, confirm_risky=confirm_risky, label=label):
+        done = self._done_request(request_id)
+        if done:
+            return done
+        x, y, label = self.resolve(target)
+        st = self._guard_state()
+        is_ref = "," not in str(target)
+        if is_ref or observation_id:  # refs come from the last observation; bare pixels only when tied to one
+            self.policy.check_fresh_observation(action, last=self.last_observation(), observation_id=observation_id,
+                                                current_package=st["foreground_package"], force=force)
+        if self._gate(action, {"x": x, "y": y, "target": target}, confirm_risky=confirm_risky, label=label, state=st):
             (self.dev.long_press if long else self.dev.tap)(x, y)
+        self._record_request(request_id, action)
         return {"ok": True, "action": action, "x": x, "y": y, "label": label, "dry_run": self.policy.dry_run}
 
     # --- natural-language grounding (UI-Venus) ---------------------------
@@ -222,21 +303,47 @@ class AndroidSession:
                     best = el
         return {"ref": best["ref"], "label": best["label"], "role": best["role"]} if best else None
 
-    def tap_find(self, instruction: str, *, confirm_risky: bool = False, long: bool = False) -> dict[str, Any]:
-        """Locate by description, then tap. The instruction text itself also goes through the risk gate."""
+    def tap_find(self, instruction: str, *, confirm_risky: bool = False, long: bool = False, force: bool = False,
+                 request_id: Optional[str] = None) -> dict[str, Any]:
+        """Locate by description, then tap. The instruction text itself also goes through the risk gate.
+
+        Grounding takes about a second; if another app came to the front meanwhile, the point no longer
+        means what the model saw, so that is refused as STALE_OBSERVATION like a ref tap (force=True accepts it).
+        """
+        done = self._done_request(request_id)
+        if done:
+            return done
         self.policy.check_target_label_risk(instruction, confirm_risky=confirm_risky)
+        try:
+            fg_seen = self.dev.foreground_package()
+        except Exception:
+            fg_seen = None
         loc = self.locate(instruction)
         if not loc["ok"]:
             return loc
-        label = (loc.get("element") or {}).get("label")
         action = "long_press" if long else "tap"
+        st = self._guard_state()
+        self.policy.check_fresh_observation(
+            action, last={"observation_id": Path(loc["screenshot_path"]).stem, "foreground_package": fg_seen},
+            current_package=st["foreground_package"], force=force)
+        # The element label comes from the last observation; trust it only if that was of this app.
+        obs = self.last_observation() or {}
+        same_app = obs.get("foreground_package") in (None, st["foreground_package"])
         x, y = loc["x"], loc["y"]
-        if self._gate(action, {"x": x, "y": y, "find": instruction}, confirm_risky=confirm_risky, label=label):
+        hit_ref = (loc.get("element") or {}).get("ref")
+        hit = next((e for e in obs.get("elements", []) if e.get("ref") == hit_ref), None) if same_app else None
+        label = _label_at_tap_point(hit, obs["elements"], (x, y)) if hit else None
+        if self._gate(action, {"x": x, "y": y, "find": instruction}, confirm_risky=confirm_risky, label=label,
+                      state=st):
             (self.dev.long_press if long else self.dev.tap)(x, y)
+        self._record_request(request_id, action)
         return {"ok": True, "action": action, "x": x, "y": y, "find": instruction, "element": loc.get("element"),
                 "ground_ms": loc["ms"], "dry_run": self.policy.dry_run}
 
-    def swipe(self, direction_or_coords: str, *, duration_ms: int = 350) -> dict[str, Any]:
+    def swipe(self, direction_or_coords: str, *, duration_ms: int = 350, request_id: Optional[str] = None) -> dict[str, Any]:
+        done = self._done_request(request_id)
+        if done:
+            return done
         w, h = self.dev.screen_size()
         presets = {
             "up": (w // 2, int(h * 0.75), w // 2, int(h * 0.25)),
@@ -258,38 +365,70 @@ class AndroidSession:
             except Exception:
                 pass
             self.dev.swipe(x1, y1, x2, y2, duration_ms)
+        self._record_request(request_id, "swipe")
         return {"ok": True, "action": "swipe", "from": [x1, y1], "to": [x2, y2], "dry_run": self.policy.dry_run}
 
-    def type_text(self, text: str, *, target: Optional[str] = None) -> dict[str, Any]:
+    def type_text(self, text: str, *, target: Optional[str] = None, observation_id: Optional[str] = None,
+                  force: bool = False, request_id: Optional[str] = None) -> dict[str, Any]:
+        done = self._done_request(request_id)
+        if done:
+            return done
         if target:
-            self.tap(target)
+            self.tap(target, observation_id=observation_id, force=force)
             time.sleep(0.3)
         method = None
         if self._gate("type_text", {"text": text}):
             method = self.dev.type_text(text)
+        self._record_request(request_id, "type_text")
         return {"ok": True, "action": "type_text", "length": len(text), "method": method, "dry_run": self.policy.dry_run}
 
-    def press_key(self, key: str) -> dict[str, Any]:
-        if self._gate("press_key", {"key": key}):
+    def clear_text(self, *, target: Optional[str] = None, observation_id: Optional[str] = None, force: bool = False,
+                   request_id: Optional[str] = None) -> dict[str, Any]:
+        """Empty the focused field (or tap `target` first)."""
+        done = self._done_request(request_id)
+        if done:
+            return done
+        if target:
+            self.tap(target, observation_id=observation_id, force=force)
+            time.sleep(0.3)
+        method = None
+        if self._gate("clear_text", {}):
+            method = self.dev.clear_text()
+        self._record_request(request_id, "clear_text")
+        return {"ok": True, "action": "clear_text", "method": method, "dry_run": self.policy.dry_run}
+
+    def press_key(self, key: str, *, confirm_risky: bool = False, request_id: Optional[str] = None) -> dict[str, Any]:
+        done = self._done_request(request_id)
+        if done:
+            return done
+        if self._gate("press_key", {"key": key}, confirm_risky=confirm_risky):
             self.dev.key(key)
+        self._record_request(request_id, "press_key")
         return {"ok": True, "action": "press_key", "key": key, "dry_run": self.policy.dry_run}
 
-    def launch(self, package: str, *, confirm_risky: bool = False) -> dict[str, Any]:
+    def launch(self, package: str, *, confirm_risky: bool = False, clear_task: bool = False,
+               request_id: Optional[str] = None) -> dict[str, Any]:
+        done = self._done_request(request_id)
+        if done:
+            return done
         # Gate on the *target* package too, so a banking app cannot be opened then driven.
-        locked = False
-        try:
-            locked = self.dev.keyguard_showing()
-        except Exception:
-            pass
+        st = self._guard_state()
         self.policy.check_action("launch_app", {"package": package}, foreground_package=package,
-                                 keyguard_showing=locked, confirm_risky=confirm_risky)
+                                 keyguard_showing=bool(st["locked"]), in_call=bool(st["in_call"]),
+                                 confirm_risky=confirm_risky)
         if not self.policy.dry_run:
-            self.dev.launch(package)
-        return {"ok": True, "action": "launch_app", "package": package, "dry_run": self.policy.dry_run}
+            self.dev.launch(package, clear_task=clear_task)
+        self._record_request(request_id, "launch_app")
+        return {"ok": True, "action": "launch_app", "package": package, "clear_task": clear_task,
+                "dry_run": self.policy.dry_run}
 
-    def stop(self, package: str) -> dict[str, Any]:
+    def stop(self, package: str, *, request_id: Optional[str] = None) -> dict[str, Any]:
+        done = self._done_request(request_id)
+        if done:
+            return done
         if self._gate("stop_app", {"package": package}):
             self.dev.force_stop(package)
+        self._record_request(request_id, "stop_app")
         return {"ok": True, "action": "stop_app", "package": package, "dry_run": self.policy.dry_run}
 
     # --- waits ----------------------------------------------------------
@@ -324,7 +463,9 @@ class AndroidSession:
             "screen": d.screen_size(),
             "screen_on": d.screen_on(),
             "locked": d.keyguard_showing(),
+            "in_call": d.in_call(),
             "foreground_package": d.foreground_package(),
             "allow_control": self.policy.allow_control,
             "paused": self.policy.pause_state(),
+            "guards": self.policy.describe(),
         }

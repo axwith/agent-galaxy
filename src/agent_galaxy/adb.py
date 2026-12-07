@@ -152,6 +152,22 @@ IME_HELPER_SERVICE = f"{IME_HELPER_PACKAGE}/.TestInputMethodService"
 IME_ACTION_TEXT = f"{IME_HELPER_PACKAGE}.ACTION_INPUT_TEXT_B64"
 IME_ACTION_CLEAR = f"{IME_HELPER_PACKAGE}.ACTION_CLEAR_TEXT"
 
+# am start -f: FLAG_ACTIVITY_NEW_TASK | FLAG_ACTIVITY_CLEAR_TASK
+LAUNCH_FLAGS_CLEAR_TASK = 0x10000000 | 0x00008000
+
+_KEYGUARD_TRUE = re.compile(r"\b(?:isKeyguardShowing|mShowingLockscreen|mIsShowing)=true\b")
+_CALL_STATE = re.compile(r"mCallState=(\d+)")
+
+
+def parse_keyguard_showing(dumpsys: str) -> bool:
+    """Lock screen up? `mIsShowing` comes from the window policy's KeyguardStateMonitor (One UI 8.5)."""
+    return bool(_KEYGUARD_TRUE.search(dumpsys))
+
+
+def parse_in_call(dumpsys: str) -> bool:
+    """`dumpsys telephony.registry` prints one mCallState per SIM: 0 idle, 1 ringing, 2 off-hook."""
+    return any(v != "0" for v in _CALL_STATE.findall(dumpsys))
+
 
 class AdbDevice:
     def __init__(self, serial: Optional[str] = None) -> None:
@@ -193,8 +209,17 @@ class AdbDevice:
         return "mInputShown=true" in out or "isInputShown=true" in out
 
     def keyguard_showing(self) -> bool:
-        out = self.shell("dumpsys window | grep -E 'isKeyguardShowing|mShowingLockscreen|mDreamingLockscreen' | head -n 3")
-        return bool(re.search(r"(isKeyguardShowing|mShowingLockscreen)=true", out))
+        # One UI 8.5 / Android 16 can drop the window-level flags while the policy's KeyguardStateMonitor
+        # still reports the lock screen, so read both and treat either as locked.
+        out = self.shell(
+            "dumpsys window policy | grep -E 'mIsShowing=|isKeyguardShowing=|mShowingLockscreen='; "
+            "dumpsys window | grep -E 'isKeyguardShowing=|mShowingLockscreen=' | head -n 3"
+        )
+        return parse_keyguard_showing(out)
+
+    def in_call(self) -> bool:
+        """True while any SIM (dual-SIM included) is ringing or off-hook."""
+        return parse_in_call(self.shell("dumpsys telephony.registry | grep mCallState= || true"))
 
     def screen_on(self) -> bool:
         out = self.shell("dumpsys power | grep -E 'mWakefulness=|Display Power: state=' | head -n 2")
@@ -248,13 +273,11 @@ class AdbDevice:
         )
 
     def _ime_type(self, text: str) -> None:
-        """Switch to the helper IME, broadcast until it commits, then restore the previous IME.
+        b64 = base64.b64encode(text.encode("utf-8")).decode("ascii")
+        self._with_helper_ime(lambda: self._ime_broadcast(f"-a {IME_ACTION_TEXT} --es text {b64}", "type"))
 
-        The helper's receiver lives in the IME process, so right after `ime set` there is no receiver yet
-        (am broadcast result=0) or no input connection (result=3). Retry on those; result=1 = committed.
-        dumpsys field names differ across Android versions (API 35 mHaveConnection vs API 36
-        hasMainConnection), so binding state is read from the helper's own result code instead.
-        """
+    def _with_helper_ime(self, fn) -> None:
+        """Switch to the helper IME, run `fn`, then restore the previous IME."""
         import time
 
         current = self.shell("settings get secure default_input_method").strip()
@@ -263,38 +286,68 @@ class AdbDevice:
             self.shell(f"ime enable {IME_HELPER_SERVICE}")
             self.shell(f"ime set {IME_HELPER_SERVICE}")
         try:
-            b64 = base64.b64encode(text.encode("utf-8")).decode("ascii")
-            deadline = time.monotonic() + 5.0
-            while True:
-                res = self.shell(f"am broadcast -p {IME_HELPER_PACKAGE} -a {IME_ACTION_TEXT} --es text {b64}")
-                m = re.search(r"result=(\d+)", res)
-                code = int(m.group(1)) if m else -1
-                if code == 1:
-                    break
-                if code not in (0, 3) or time.monotonic() > deadline:
-                    reason = {0: "IME not bound", 3: "no focused text field"}.get(code, res.strip())
-                    raise AdbError(f"IME helper could not type (result={code}: {reason})")
-                time.sleep(0.25)
+            fn()
         finally:
             if switched and current and current != "null":
                 time.sleep(0.2)
                 self.shell(f"ime set {shlex.quote(current)}")
 
+    def _ime_broadcast(self, intent_args: str, what: str) -> None:
+        """Broadcast to the helper until it commits.
+
+        The helper's receiver lives in the IME process, so right after `ime set` there is no receiver yet
+        (am broadcast result=0) or no input connection (result=3). Retry on those; result=1 = committed.
+        dumpsys field names differ across Android versions (API 35 mHaveConnection vs API 36
+        hasMainConnection), so binding state is read from the helper's own result code instead.
+        """
+        import time
+
+        deadline = time.monotonic() + 5.0
+        while True:
+            res = self.shell(f"am broadcast -p {IME_HELPER_PACKAGE} {intent_args}")
+            m = re.search(r"result=(\d+)", res)
+            code = int(m.group(1)) if m else -1
+            if code == 1:
+                return
+            if code not in (0, 3) or time.monotonic() > deadline:
+                reason = {0: "IME not bound", 3: "no focused text field"}.get(code, res.strip())
+                raise AdbError(f"IME helper could not {what} (result={code}: {reason})")
+            time.sleep(0.25)
+
     def clear_text_via_ime(self) -> None:
         self.shell(f"am broadcast -p {IME_HELPER_PACKAGE} -a {IME_ACTION_CLEAR}")
+
+    def clear_text(self) -> str:
+        """Empty the focused text field. IME helper when installed, otherwise select-all + delete keys."""
+        if self.package_installed(IME_HELPER_PACKAGE):
+            self._with_helper_ime(lambda: self._ime_broadcast(f"-a {IME_ACTION_CLEAR}", "clear"))
+            return "ime_helper"
+        if self.sdk_int() >= 33:  # `input keycombination` exists from Android 13
+            self.shell("input keycombination KEYCODE_CTRL_LEFT KEYCODE_A && input keyevent KEYCODE_DEL")
+        else:
+            self.shell("input keyevent KEYCODE_MOVE_END && input keyevent " + " ".join(["KEYCODE_DEL"] * 64))
+        return "keys"
 
     def install_apk(self, path: str) -> None:
         self.adb("install", "-r", path, timeout=180.0)
 
     # --- apps ------------------------------------------------------------
-    def launch(self, package: str) -> None:
-        """Resolve the LAUNCHER activity and start it (monkey fails on some builds: no SYS_KEYS)."""
+    def launch(self, package: str, *, clear_task: bool = False) -> None:
+        """Resolve the LAUNCHER activity and start it (monkey fails on some builds: no SYS_KEYS).
+
+        clear_task: force-stop first and start with NEW_TASK|CLEAR_TASK, so the app opens on its first
+        screen instead of wherever it was left (a half-written post, a deep settings page, ...).
+        """
         q = shlex.quote(package)
         out = self.shell(f"cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER {q}")
         comp = next((ln.strip() for ln in reversed(out.splitlines()) if "/" in ln), "")
         if not comp:
             raise AdbError(f"no launcher activity for {package}: {out.strip()}")
-        res = self.shell(f"am start -n {shlex.quote(comp)}")
+        if clear_task:
+            self.force_stop(package)
+            res = self.shell(f"am start -f {LAUNCH_FLAGS_CLEAR_TASK:#x} -n {shlex.quote(comp)}")
+        else:
+            res = self.shell(f"am start -n {shlex.quote(comp)}")
         if "Error" in res:
             raise AdbError(f"cannot launch {package}: {res.strip()}")
 

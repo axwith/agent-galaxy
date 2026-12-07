@@ -1,7 +1,8 @@
 """MCP stdio server exposing observe / tap / swipe / type / key / launch with the same safety policy.
 
 Control stays read-only unless the server is started with --allow-control (or AGENT_GALAXY_ALLOW_CONTROL=1);
-the model cannot flip that from inside a tool call.
+the model cannot flip that from inside a tool call. There is deliberately no resume tool either: a human
+`agent-galaxy pause` can only be lifted by the human.
 """
 
 from __future__ import annotations
@@ -65,14 +66,20 @@ def build_server(session: AndroidSession):
 
     @mcp.tool()
     @guarded
-    def android_tap(target: str = "", find: str = "", long_press: bool = False, confirm_risky: bool = False) -> dict:
+    def android_tap(target: str = "", find: str = "", long_press: bool = False, confirm_risky: bool = False,
+                    observation_id: Optional[str] = None, force: bool = False, request_id: Optional[str] = None) -> dict:
         """Tap a target from the last observation ('@e4', '0004', 'x,y'), or pass `find` with a description
-        ("검색 버튼", "settings gear icon") to let the local UI-Venus model locate it on the current screen."""
+        ("검색 버튼", "settings gear icon") to let the local UI-Venus model locate it on the current screen.
+
+        Pass the observation_id you planned on; a newer observation or a different app in front is refused
+        as STALE_OBSERVATION (force=True accepts an app change). request_id makes retries safe."""
         if find:
-            return session.tap_find(find, long=long_press, confirm_risky=confirm_risky)
+            return session.tap_find(find, long=long_press, confirm_risky=confirm_risky, force=force,
+                                    request_id=request_id)
         if not target:
             return {"error": "INVALID_PARAMS", "message": "give target or find"}
-        return session.tap(target, long=long_press, confirm_risky=confirm_risky)
+        return session.tap(target, long=long_press, confirm_risky=confirm_risky, observation_id=observation_id,
+                           force=force, request_id=request_id)
 
     @mcp.tool()
     @guarded
@@ -82,27 +89,38 @@ def build_server(session: AndroidSession):
 
     @mcp.tool()
     @guarded
-    def android_swipe(spec: str, duration_ms: int = 350) -> dict:
+    def android_swipe(spec: str, duration_ms: int = 350, request_id: Optional[str] = None) -> dict:
         """Swipe 'up'|'down'|'left'|'right' or 'x1,y1,x2,y2'."""
-        return session.swipe(spec, duration_ms=duration_ms)
+        return session.swipe(spec, duration_ms=duration_ms, request_id=request_id)
 
     @mcp.tool()
     @guarded
-    def android_type(text: str, target: Optional[str] = None) -> dict:
+    def android_type(text: str, target: Optional[str] = None, observation_id: Optional[str] = None,
+                     force: bool = False, request_id: Optional[str] = None) -> dict:
         """Type text into the focused field (or tap `target` first). Unicode needs the IME helper."""
-        return session.type_text(text, target=target)
+        return session.type_text(text, target=target, observation_id=observation_id, force=force, request_id=request_id)
 
     @mcp.tool()
     @guarded
-    def android_key(key: str) -> dict:
-        """Press back, home, enter, recents, backspace, tab, volume_up/down, ..."""
-        return session.press_key(key)
+    def android_clear(target: Optional[str] = None, observation_id: Optional[str] = None, force: bool = False,
+                      request_id: Optional[str] = None) -> dict:
+        """Empty the focused text field (or tap `target` first)."""
+        return session.clear_text(target=target, observation_id=observation_id, force=force, request_id=request_id)
 
     @mcp.tool()
     @guarded
-    def android_launch(package: str, confirm_risky: bool = False) -> dict:
-        """Launch an app by package name."""
-        return session.launch(package, confirm_risky=confirm_risky)
+    def android_key(key: str, confirm_risky: bool = False, request_id: Optional[str] = None) -> dict:
+        """Press back, home, enter, recents, backspace, tab, volume_up/down, ...
+
+        Enter inside a messenger may send the message and needs confirm_risky after the owner approves."""
+        return session.press_key(key, confirm_risky=confirm_risky, request_id=request_id)
+
+    @mcp.tool()
+    @guarded
+    def android_launch(package: str, confirm_risky: bool = False, clear_task: bool = False,
+                       request_id: Optional[str] = None) -> dict:
+        """Launch an app by package name. clear_task=True restarts it on its first screen."""
+        return session.launch(package, confirm_risky=confirm_risky, clear_task=clear_task, request_id=request_id)
 
     @mcp.tool()
     @guarded

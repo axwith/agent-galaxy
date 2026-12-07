@@ -4,7 +4,7 @@ AI 에이전트가 ADB로 실제 안드로이드 폰(또는 에뮬레이터)을 
 
 - 화면 인식: uiautomator 접근성 트리로 `@e1..@eN`(배지 `0001..`) 번호를 붙이고, 트리가 못 보는 버튼 자리는 OmniParser 아이콘 박스로 채운다. OCR은 쓰지 않는다.
 - 말로 찾기: 로컬 UI-Venus(MLX)가 "파란색 확인 버튼"처럼 설명한 대상을 화면에서 찾는다(`locate`, `tap --find`). 캔버스·게임·웹뷰처럼 트리가 비어 있는 화면용.
-- 안전장치: 기본 읽기 전용(`--allow-control` 필요), 결제·금융 앱 차단, "결제하기" 같은 위험 라벨 승인 요구(말로 찾은 대상에도 적용), 잠금 화면에서 조작 거부(`wait-auth`로 사람에게 넘김), `pause`/`resume` 사람 개입, 감사 로그(입력 문자 가림).
+- 안전장치: 기본 읽기 전용(`--allow-control` 필요), 결제·금융·본인인증 앱 차단, "결제하기"·"전송"·"음성 검색" 같은 위험 라벨 승인 요구(말로 찾은 대상에도 적용, “허용 안 함”·“게시판”처럼 안전한 라벨은 통과), 메신저에서 Enter 승인 요구, 잠금 화면(One UI 8.5 포함)·통화 중 조작 거부, 낡은 화면 조작 거부(`STALE_OBSERVATION`), `--request-id`로 같은 요청 두 번 실행 방지, `pause`/`resume` 사람 개입(MCP에는 `resume` 없음), 감사 로그(입력 문자 가림).
 - 한글 입력: agent-device의 헤드리스 IME 보조 APK를 설치하면 유니코드·이모지 입력.
 
 명령 전체 설계(있는 것·예정): [`docs/COMMANDS.md`](docs/COMMANDS.md)
@@ -46,6 +46,10 @@ agent-galaxy --allow-control type "안녕하세요" --into 0007
 agent-galaxy --allow-control swipe up
 agent-galaxy --allow-control key back
 agent-galaxy pause "내가 할게"; agent-galaxy resume
+agent-galaxy --allow-control launch com.android.settings --clear-task   # 앱 첫 화면부터
+agent-galaxy --allow-control tap 0004 --observation-id obs-…            # 그 사이 화면이 바뀌었으면 거절
+agent-galaxy --allow-control key home --request-id job-42               # 같은 번호 두 번째는 건너뜀
+agent-galaxy --allow-control clear --into 0007
 ```
 
 MCP(Claude Code 등): `claude mcp add -s user agent-galaxy -- agent-galaxy-mcp --allow-control`
