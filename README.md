@@ -9,7 +9,7 @@ AI 에이전트가 ADB로 실제 안드로이드 폰(또는 에뮬레이터)을 
 ## 설치
 
 ```bash
-uv tool install "agent-galaxy[vision,mcp] @ git+https://github.com/fivetaku/agent-galaxy"
+uv tool install "agent-galaxy[vision,mcp] @ git+https://github.com/axwith/agent-galaxy"
 ```
 
 개발용:
