@@ -91,7 +91,7 @@ pub const DEFAULT_BLOCKED_URI_SCHEMES: &[&str] = &[
     "ethereum",
 ];
 
-const RISKY_LABEL_KEYWORDS: &[&str] = &[
+pub const RISKY_LABEL_KEYWORDS: &[&str] = &[
     "송금",
     "이체",
     "결제",

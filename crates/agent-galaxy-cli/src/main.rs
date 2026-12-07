@@ -243,6 +243,18 @@ enum Commands {
         #[arg(default_value = "status")]
         action: String,
     },
+    /// Keep the screen on while charging: on | off | status (writes a global setting with --allow-control).
+    StayAwake {
+        #[arg(default_value = "status")]
+        mode: String,
+    },
+    /// Show the active safety policy: control state, blocked apps / URI schemes, risky label words.
+    Policy,
+    /// Show the last N entries of the private audit log (typed text is already redacted).
+    Audit {
+        #[arg(long, default_value_t = 20)]
+        tail: usize,
+    },
     /// Tap coordinates (`x y`), `@eN` ref, AX selector, or `--find "설명"` via UI-Venus (--allow-control).
     Tap {
         #[arg(required_unless_present = "find")]
@@ -1062,6 +1074,39 @@ async fn dispatch_command(
         }
         Commands::Locate { instruction } => locate_cmd(&client, cli, instruction).await,
         Commands::Grounding { action } => grounding_cmd(cli, action).await,
+        Commands::StayAwake { mode } => stay_awake_cmd(&client, cli, mode).await,
+        Commands::Policy => {
+            use agent_galaxy_core::policy::{DEFAULT_BLOCKED_URI_SCHEMES, RISKY_LABEL_KEYWORDS};
+            let p = client.policy();
+            Ok(json!({
+                "ok": true,
+                "outcome": "done",
+                "allow_control": p.allow_control,
+                "strict_block": p.strict_block,
+                "paused": p.is_paused(),
+                "blocked_package_prefixes": p.blocked_prefixes,
+                "blocked_uri_schemes": DEFAULT_BLOCKED_URI_SCHEMES,
+                "risky_label_keywords": RISKY_LABEL_KEYWORDS,
+                "notes": [
+                    "Blocked apps and risky labels need --confirm-risky with explicit owner approval; --strict-block makes apps non-overridable.",
+                    "resume is terminal-only and never exposed over MCP.",
+                ],
+            }))
+        }
+        Commands::Audit { tail } => {
+            let path = client.runtime_dir().join("audit.jsonl");
+            let text = std::fs::read_to_string(&path).unwrap_or_default();
+            let lines: Vec<Value> = text
+                .lines()
+                .rev()
+                .take(*tail)
+                .filter_map(|l| serde_json::from_str(l).ok())
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect();
+            Ok(json!({"ok": true, "outcome": "done", "path": path.display().to_string(), "count": lines.len(), "entries": lines}))
+        }
         Commands::Tap {
             targets,
             find,
@@ -1557,6 +1602,35 @@ async fn dispatch_command(
 async fn locate_cmd(client: &Arc<AndroidClient>, cli: &Cli, instruction: &str) -> CoreResult<Value> {
     let rt = resolve_runtime_dir(cli.runtime_dir.as_deref());
     agent_galaxy_core::grounding::locate_on_device(client, cli.serial.as_deref(), &rt, instruction).await
+}
+
+/// `stay-awake on|off|status` via `svc power stayon` (status is read-only; on/off need --allow-control).
+async fn stay_awake_cmd(client: &Arc<AndroidClient>, cli: &Cli, mode: &str) -> CoreResult<Value> {
+    let serial = match cli.serial.clone() {
+        Some(s) => s,
+        None => client.status(None, None).await?["serial"].as_str().unwrap_or_default().to_string(),
+    };
+    let adb = |args: &[&str]| -> CoreResult<String> {
+        let out = std::process::Command::new("adb")
+            .args(["-s", &serial, "shell"])
+            .args(args)
+            .output()
+            .map_err(|e| CoreError::coded("ADB_ERROR", e.to_string()))?;
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    };
+    match mode {
+        "status" => {}
+        "on" | "off" => {
+            if !cli.allow_control {
+                return Err(CoreError::policy("CONTROL_DISABLED", "stay-awake on/off changes a device setting; pass --allow-control."));
+            }
+            adb(&["svc", "power", "stayon", if mode == "on" { "true" } else { "false" }])?;
+        }
+        other => return Err(CoreError::coded("INVALID_PARAMS", format!("mode must be on|off|status, got {other:?}"))),
+    }
+    let raw = adb(&["settings", "get", "global", "stay_on_while_plugged_in"])?;
+    let v = raw.parse::<i64>().unwrap_or(0);
+    Ok(json!({"ok": true, "outcome": "done", "serial": serial, "stay_on_while_plugged_in": v, "enabled": v != 0}))
 }
 
 /// `grounding serve|status|stop` — run `mlx_vlm.server` with UI-Venus in the background (Apple Silicon).

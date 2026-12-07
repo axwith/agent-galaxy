@@ -2,13 +2,14 @@
 
 | 하려는 것 | 명령 |
 |---|---|
-| 앱 열기 | `launch <패키지>` (설정 루트로: `adb shell am start -W --activity-clear-task -a android.settings.SETTINGS`) |
-| 누르기 | `tap 0007` · `tap 540,1200` · `tap --find "파란 확인 버튼"` · 길게 `tap 0007 --long` |
-| 입력 | `type "안녕" --into 0012` (입력창을 먼저 눌러 포커스) |
-| 스크롤 | `swipe up`(내용이 위로 = 아래 항목 보기) / `swipe down` |
-| 키 | `key back` · `key home` · `key enter` · `key recents` |
-| 닫기 | `stop <패키지>` |
+| 앱 열기 | `launch <패키지>` · URL/딥링크 `launch --uri https://…` · 새로 열기 `--kill-existing` |
+| 누르기 | `tap @e7` · `tap 'text="확인"'` · `tap 540 1200` · `tap --find "파란 확인 버튼"` · 길게 `--long` · 두 번 `--double` |
+| 입력 | 입력창을 먼저 눌러 포커스 → `type "안녕"` (한글·이모지 OK, APK 불필요). 한 번에: `fill @e12 "안녕"` |
+| 스크롤 | `scroll down` · 대상이 보일 때까지 `scroll down --until 'label~="휴대전화 정보"'` |
+| 키 | `back` · `home` · `key enter` · `key ctrl+a` |
+| 닫기 | `terminate <패키지>` |
 
-- 누른 뒤 결과 확인: `tap ... --observe-after --som`.
+- 결과까지 한 번에: `--observe-after` (+ `--som`).
+- `NO_FOCUSED_FIELD`: 입력창이 포커스되지 않았다 → 입력창을 tap한 뒤 다시.
 - 처음 여는 앱은 팝업(업데이트 알림·권한·약관)이 먼저 뜰 수 있다. "나중에"·"닫기"는 눌러도 되지만 권한 허용·약관 동의는 오너에게 묻는다.
-- One UI 설정은 강제 종료해도 마지막 하위 화면이 복원된다 → 위 루트 명령 사용.
+- One UI 설정은 강제 종료해도 마지막 하위 화면이 복원된다 → `launch --uri` 대신 `adb shell am start -W --activity-clear-task -a android.settings.SETTINGS`.
