@@ -18,7 +18,8 @@ from agent_galaxy.service import AndroidSession
 
 S = AndroidSession(allow_control=True)
 S.policy.min_action_interval_ms = 0
-MAC_URL = "http://172.30.1.57:8765/canvas.html"
+# Serve artifacts/web from the Mac (python3 -m http.server 8765 --bind 0.0.0.0) and point this at its LAN IP.
+MAC_URL = os.environ.get("AGENT_GALAXY_TEST_URL", "http://127.0.0.1:8765/canvas.html")
 
 
 def obs(mode: str = "auto", som: bool = False) -> dict:
