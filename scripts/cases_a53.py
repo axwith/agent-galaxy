@@ -6,6 +6,7 @@ Only harmless actions: no messages, calls, payments, deletions or settings chang
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 import time
