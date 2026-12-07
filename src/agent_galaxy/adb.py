@@ -20,12 +20,12 @@ class AdbError(RuntimeError):
 
 
 def adb_path() -> str:
-    explicit = os.environ.get("AGENT_ANDROID_ADB", "").strip()
+    explicit = os.environ.get("AGENT_GALAXY_ADB", "").strip()
     if explicit:
         return explicit
     found = shutil.which("adb")
     if not found:
-        raise AdbError("adb not found. Install Android platform-tools or set AGENT_ANDROID_ADB.")
+        raise AdbError("adb not found. Install Android platform-tools or set AGENT_GALAXY_ADB.")
     return found
 
 
@@ -87,7 +87,7 @@ def pick_default_serial() -> str:
         online = [d for d in list_devices() if d.state == "device"]
     if not online:
         raise AdbError("no Android device connected. USB: plug in and allow debugging. "
-                       "Wi-Fi: `agent-android connect` (after a one-time `adb pair`).")
+                       "Wi-Fi: `agent-galaxy connect` (after a one-time `adb pair`).")
     groups: dict[str, list[DeviceInfo]] = {}
     for d in online:
         groups.setdefault(_hw_serial(d.serial), []).append(d)
@@ -243,7 +243,7 @@ class AdbDevice:
             self.shell(f"input text {escaped}")
             return "input_text"
         raise AdbError(
-            "non-ASCII text needs the IME helper APK. Run `agent-android setup-ime --apk <path>` first "
+            "non-ASCII text needs the IME helper APK. Run `agent-galaxy setup-ime --apk <path>` first "
             "(agent-device android/ime-helper)."
         )
 

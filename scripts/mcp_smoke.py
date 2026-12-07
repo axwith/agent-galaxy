@@ -1,4 +1,4 @@
-"""Spawn agent-android-mcp over stdio, list tools, observe, and confirm read-only tap is refused."""
+"""Spawn agent-galaxy-mcp over stdio, list tools, observe, and confirm read-only tap is refused."""
 import asyncio, json, os, sys
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client

@@ -1,6 +1,6 @@
 """MCP stdio server exposing observe / tap / swipe / type / key / launch with the same safety policy.
 
-Control stays read-only unless the server is started with --allow-control (or AGENT_ANDROID_ALLOW_CONTROL=1);
+Control stays read-only unless the server is started with --allow-control (or AGENT_GALAXY_ALLOW_CONTROL=1);
 the model cannot flip that from inside a tool call.
 """
 
@@ -14,8 +14,8 @@ from typing import Any, Optional
 
 from mcp.types import ImageContent, TextContent  # module level: FastMCP resolves string annotations here
 
-from agent_android.policy import ControlPolicyError
-from agent_android.service import AndroidSession
+from agent_galaxy.policy import ControlPolicyError
+from agent_galaxy.service import AndroidSession
 
 
 def _inline_image(path: str, max_dim: int = 1024) -> str:
@@ -32,7 +32,7 @@ def _inline_image(path: str, max_dim: int = 1024) -> str:
 def build_server(session: AndroidSession):
     from mcp.server.fastmcp import FastMCP
 
-    mcp = FastMCP("agent-android")
+    mcp = FastMCP("agent-galaxy")
 
     def guarded(fn):
         @functools.wraps(fn)
@@ -115,7 +115,7 @@ def build_server(session: AndroidSession):
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(prog="agent-android-mcp")
+    p = argparse.ArgumentParser(prog="agent-galaxy-mcp")
     p.add_argument("-s", "--serial")
     p.add_argument("--allow-control", action="store_true")
     p.add_argument("--dry-run", action="store_true")

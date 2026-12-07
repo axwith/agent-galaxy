@@ -1,4 +1,4 @@
-"""10 real-device capability cases for agent-android. Each case acts, then verifies from a fresh observation.
+"""10 real-device capability cases for agent-galaxy. Each case acts, then verifies from a fresh observation.
 
 Usage: python scripts/cases_a53.py <out.json> [case_id ...]
 Only harmless actions: no messages, calls, payments, deletions or settings changes.
@@ -12,8 +12,8 @@ import time
 import traceback
 from typing import Any, Callable, Optional
 
-from agent_android.policy import ControlPolicyError
-from agent_android.service import AndroidSession
+from agent_galaxy.policy import ControlPolicyError
+from agent_galaxy.service import AndroidSession
 
 S = AndroidSession(allow_control=True)
 S.policy.min_action_interval_ms = 0

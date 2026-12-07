@@ -1,4 +1,4 @@
-# agent-android (lab)
+# agent-galaxy (lab)
 
 AI 에이전트가 ADB로 실제 안드로이드 폰(또는 에뮬레이터)을 읽고 조작하는 CLI·MCP 서버. 내부 실험판.
 
@@ -20,22 +20,22 @@ uv venv -p 3.12 .venv && uv pip install -p .venv/bin/python -e '.[vision,mcp,dev
 git clone --depth 1 https://github.com/callstack/agent-device /tmp/ad-build
 cd /tmp/ad-build && AGENT_DEVICE_ANDROID_HELPER=ime AGENT_DEVICE_ANDROID_BUILD_TOOLS=36.0.0 \
   sh ./scripts/build-android-helper.sh 0.21.47-dev out      # ANDROID_HOME, JDK 필요
-agent-android --allow-control setup-ime --apk out/agent-device-android-ime-helper-0.21.47-dev.apk
+agent-galaxy --allow-control setup-ime --apk out/agent-device-android-ime-helper-0.21.47-dev.apk
 ```
 
 ## 쓰기
 
 ```bash
-agent-android devices
-agent-android observe --som                 # 번호 목록 + 번호 붙인 PNG
-agent-android --allow-control tap 0004 --observe-after
-agent-android --allow-control type "안녕하세요" --into 0007
-agent-android --allow-control swipe up
-agent-android --allow-control key back
-agent-android pause "내가 할게"; agent-android resume
+agent-galaxy devices
+agent-galaxy observe --som                 # 번호 목록 + 번호 붙인 PNG
+agent-galaxy --allow-control tap 0004 --observe-after
+agent-galaxy --allow-control type "안녕하세요" --into 0007
+agent-galaxy --allow-control swipe up
+agent-galaxy --allow-control key back
+agent-galaxy pause "내가 할게"; agent-galaxy resume
 ```
 
-MCP(Claude Code 등): `claude mcp add agent-android -- /path/.venv/bin/agent-android-mcp --allow-control`
+MCP(Claude Code 등): `claude mcp add agent-galaxy -- /path/.venv/bin/agent-galaxy-mcp --allow-control`
 
 ## 실측 (2026-12-07, M1 Ultra + API 35 에뮬레이터)
 

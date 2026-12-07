@@ -10,19 +10,19 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
-from agent_android.adb import AdbDevice
-from agent_android.elements import UiElement, normalize_ref, renumber
-from agent_android.fuse import fuse, tree_coverage_gap
-from agent_android.policy import ControlPolicy, ControlPolicyError
-from agent_android.tree import capture_xml, parse_tree
+from agent_galaxy.adb import AdbDevice
+from agent_galaxy.elements import UiElement, normalize_ref, renumber
+from agent_galaxy.fuse import fuse, tree_coverage_gap
+from agent_galaxy.policy import ControlPolicy, ControlPolicyError
+from agent_galaxy.tree import capture_xml, parse_tree
 
 
 def default_state_dir() -> Path:
-    explicit = os.environ.get("AGENT_ANDROID_STATE_DIR", "").strip()
+    explicit = os.environ.get("AGENT_GALAXY_STATE_DIR", "").strip()
     if explicit:
         return Path(explicit).expanduser()
     base = os.environ.get("XDG_STATE_HOME", "").strip()
-    return (Path(base).expanduser() if base else Path.home() / ".local" / "state") / "agent-android"
+    return (Path(base).expanduser() if base else Path.home() / ".local" / "state") / "agent-galaxy"
 
 
 class AndroidSession:
@@ -93,7 +93,7 @@ class AndroidSession:
             timings["tree_ms"] = round((time.perf_counter() - t) * 1000, 1)
 
         if mode in ("vision", "auto"):
-            from agent_android import vision
+            from agent_galaxy import vision
 
             if vision.vision_packages_installed():
                 t = time.perf_counter()
@@ -103,7 +103,7 @@ class AndroidSession:
                     notes.append(f"vision failed: {exc}")
                 timings["vision_ms"] = round((time.perf_counter() - t) * 1000, 1)
             elif mode == "vision":
-                raise RuntimeError("vision extras not installed: pip install 'agent-android[vision]'")
+                raise RuntimeError("vision extras not installed: pip install 'agent-galaxy[vision]'")
             else:
                 notes.append("vision extras not installed; tree only")
 
@@ -116,7 +116,7 @@ class AndroidSession:
 
         som_path = None
         if som:
-            from agent_android.vision import draw_som_markup
+            from agent_galaxy.vision import draw_som_markup
 
             som_path = draw_som_markup(shot, elements, shot.with_name(f"{shot.stem}_som.png"))
 

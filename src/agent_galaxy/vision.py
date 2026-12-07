@@ -4,7 +4,7 @@
 
 Provides:
 - ``detect_vision_info()``: Check optional ``onnxruntime`` / ``rapidocr_onnxruntime`` availability and cached weights.
-- ``ensure_vision_models()``: Lazily download & cache ONNX weights into ``~/.cache/agent-android/models`` (mode 0700).
+- ``ensure_vision_models()``: Lazily download & cache ONNX weights into ``~/.cache/agent-galaxy/models`` (mode 0700).
 - ``extract_vision_elements()``: Run in-memory ``RapidOCR`` (Korean + English) and ``OmniParser`` YOLOv8 icon
   detection concurrently, fusing text labels with textless Liquid Glass / SF Symbol icon buttons into ``@e1..@eN``.
 - ``draw_som_markup()``: Render ``#3A5CFF`` Electric Cobalt Set-of-Mark bounding boxes + flush top-left ``0001 LABEL``
@@ -26,12 +26,12 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Optional, Sequence
 
-from agent_android.elements import Bounds, UiElement
+from agent_galaxy.elements import Bounds, UiElement
 
 logger = logging.getLogger(__name__)
 
-VISION_MODEL_DIR_ENV = "AGENT_ANDROID_MODEL_DIR"
-VISION_OFFLINE_ENV = "AGENT_ANDROID_OFFLINE_MODELS"
+VISION_MODEL_DIR_ENV = "AGENT_GALAXY_MODEL_DIR"
+VISION_OFFLINE_ENV = "AGENT_GALAXY_OFFLINE_MODELS"
 
 OMNIPARSER_ONNX_URL = (
     "https://huggingface.co/onnx-community/OmniParser-icon_detect/resolve/main/onnx/model.onnx"
@@ -72,13 +72,13 @@ _ROLE_BADGE_MAP = {
 
 
 def resolve_vision_cache_dir() -> Path:
-    """Return the model cache directory (``$AGENT_ANDROID_MODEL_DIR`` or ``~/.cache/agent-android/models``)."""
+    """Return the model cache directory (``$AGENT_GALAXY_MODEL_DIR`` or ``~/.cache/agent-galaxy/models``)."""
     explicit = os.environ.get(VISION_MODEL_DIR_ENV, "").strip()
     if explicit:
         return Path(explicit).expanduser()
     xdg_cache = os.environ.get("XDG_CACHE_HOME", "").strip()
     base = Path(xdg_cache).expanduser() if xdg_cache else (Path.home() / ".cache")
-    return base / "agent-android" / "models"
+    return base / "agent-galaxy" / "models"
 
 
 def vision_packages_installed() -> bool:
@@ -127,7 +127,7 @@ def _atomic_download(url: str, dest: Path, *, timeout: float = 30.0) -> None:
     fd, tmp_name = tempfile.mkstemp(prefix=f".{dest.name}.", suffix=".part", dir=str(dest.parent))
     tmp_path = Path(tmp_name)
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "agent-android/0.1.0"})
+        req = urllib.request.Request(url, headers={"User-Agent": "agent-galaxy/0.1.0"})
         with urllib.request.urlopen(req, timeout=timeout) as resp, os.fdopen(fd, "wb") as out_fp:
             while True:
                 chunk = resp.read(256 * 1024)
@@ -268,7 +268,7 @@ class _VisionRuntime:
         self.rec_workers = max(2, min(6, cpu_cores // 2))
         self.pool = concurrent.futures.ThreadPoolExecutor(
             max_workers=self.rec_workers + 1,
-            thread_name_prefix="agent-android-vision",
+            thread_name_prefix="agent-galaxy-vision",
         )
 
 

@@ -6,11 +6,11 @@ import re
 import xml.etree.ElementTree as ET
 from typing import Optional
 
-from agent_android.adb import AdbDevice, AdbError
-from agent_android.elements import Bounds, UiElement
+from agent_galaxy.adb import AdbDevice, AdbError
+from agent_galaxy.elements import Bounds, UiElement
 
 _BOUNDS_RE = re.compile(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]")
-_DUMP_PATH = "/sdcard/agent-android-window.xml"
+_DUMP_PATH = "/sdcard/agent-galaxy-window.xml"
 
 _ROLE_BY_CLASS = (
     ("EditText", "input"),

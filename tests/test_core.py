@@ -2,11 +2,11 @@ from pathlib import Path
 
 import pytest
 
-from agent_android.cli import build_parser
-from agent_android.elements import Bounds, UiElement, normalize_ref
-from agent_android.fuse import fuse, tree_coverage_gap
-from agent_android.policy import ControlPolicy, ControlPolicyError
-from agent_android.tree import parse_tree
+from agent_galaxy.cli import build_parser
+from agent_galaxy.elements import Bounds, UiElement, normalize_ref
+from agent_galaxy.fuse import fuse, tree_coverage_gap
+from agent_galaxy.policy import ControlPolicy, ControlPolicyError
+from agent_galaxy.tree import parse_tree
 
 FIX = Path(__file__).parent / "fixtures"
 
@@ -97,7 +97,7 @@ def test_audit_redacts_text(tmp_path):
 
 
 def test_strict_block_cannot_be_overridden(tmp_path, monkeypatch):
-    monkeypatch.setenv("AGENT_ANDROID_STRICT_BLOCK", "1")
+    monkeypatch.setenv("AGENT_GALAXY_STRICT_BLOCK", "1")
     p = ControlPolicy.from_flags(allow_control=True, state_dir=tmp_path)
     with pytest.raises(ControlPolicyError):
         p.check_action("tap", foreground_package="com.kakaobank.channel", confirm_risky=True)

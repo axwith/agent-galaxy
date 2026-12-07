@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Sequence
 
-from agent_android.elements import UiElement, renumber
+from agent_galaxy.elements import UiElement, renumber
 
 
 def _covered(v: UiElement, tree: Sequence[UiElement]) -> bool:

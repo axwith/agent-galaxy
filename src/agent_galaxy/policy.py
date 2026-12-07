@@ -3,7 +3,7 @@
 Adapted from minpeter/agent-iphone-experiments src/agent_iphone/policy.py (MIT, Copyright (c) 2026
 agent-iphone contributors): same gate order (read-only -> unknown -> paused -> control disabled ->
 auth/lock -> sensitive app -> params -> rate limit) with Android package names and an auth gate.
-Pause state is persisted to a file so a human can `agent-android pause` from another terminal.
+Pause state is persisted to a file so a human can `agent-galaxy pause` from another terminal.
 """
 
 from __future__ import annotations
@@ -16,10 +16,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
-from agent_android.adb import ALLOWED_KEYS
+from agent_galaxy.adb import ALLOWED_KEYS
 
-CONTROL_ENV_VAR = "AGENT_ANDROID_ALLOW_CONTROL"
-STRICT_BLOCK_ENV_VAR = "AGENT_ANDROID_STRICT_BLOCK"
+CONTROL_ENV_VAR = "AGENT_GALAXY_ALLOW_CONTROL"
+STRICT_BLOCK_ENV_VAR = "AGENT_GALAXY_STRICT_BLOCK"
 
 MUTATING_ACTIONS = frozenset({
     "tap", "double_tap", "long_press", "swipe", "type_text", "press_key", "launch_app", "stop_app",
@@ -157,13 +157,13 @@ class ControlPolicy:
         ps = self.pause_state()
         if ps.get("paused"):
             self._deny("PAUSED_BY_HUMAN", f"Control paused for human takeover ({ps.get('reason') or 'no reason'}). "
-                       "Run `agent-android resume` to continue.", ps, action)
+                       "Run `agent-galaxy resume` to continue.", ps, action)
         if not self.allow_control:
             self._deny("CONTROL_DISABLED", f"{action!r} blocked: read-only mode. Pass --allow-control or set "
                        f"{CONTROL_ENV_VAR}=1 to authorize device control.", {"action": action}, action)
         if keyguard_showing and action not in ("press_key",):
             self._deny("AUTH_REQUIRED", "Device is locked / showing an auth prompt. Hand off to the human "
-                       "(`agent-android wait-auth`) instead of entering PIN or biometrics.", {}, action)
+                       "(`agent-galaxy wait-auth`) instead of entering PIN or biometrics.", {}, action)
         if foreground_package and (self.strict_block or not confirm_risky):
             low = foreground_package.lower()
             for prefix in self.blocked_package_prefixes:

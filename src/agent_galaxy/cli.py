@@ -1,4 +1,4 @@
-"""agent-android CLI."""
+"""agent-galaxy CLI."""
 
 from __future__ import annotations
 
@@ -7,10 +7,10 @@ import json
 import sys
 from typing import Any
 
-from agent_android import __version__
-from agent_android.adb import AdbError, list_devices
-from agent_android.policy import ControlPolicyError
-from agent_android.service import AndroidSession
+from agent_galaxy import __version__
+from agent_galaxy.adb import AdbError, list_devices
+from agent_galaxy.policy import ControlPolicyError
+from agent_galaxy.service import AndroidSession
 
 
 def _print(obj: Any, as_json: bool) -> None:
@@ -38,7 +38,7 @@ def _print(obj: Any, as_json: bool) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="agent-android", description="Let AI agents read and control a real Android phone over ADB.")
+    p = argparse.ArgumentParser(prog="agent-galaxy", description="Let AI agents read and control a real Android phone over ADB.")
     p.add_argument("--version", action="version", version=__version__)
     p.add_argument("-s", "--serial", help="device serial (default: the only connected device or $ANDROID_SERIAL)")
     p.add_argument("--allow-control", action="store_true", help="authorize mutating actions (default read-only)")
@@ -97,7 +97,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         if args.cmd == "connect":
-            from agent_android.adb import connect_paired_devices
+            from agent_galaxy.adb import connect_paired_devices
 
             _print({"connected": connect_paired_devices(), "devices": [d.to_dict() for d in list_devices()]}, True)
             return 0
@@ -138,7 +138,7 @@ def main(argv: list[str] | None = None) -> int:
             res = s.wait_stable(timeout_s=args.timeout)
         elif args.cmd == "setup-ime":
             s.dev.install_apk(args.apk)
-            from agent_android.adb import IME_HELPER_PACKAGE, IME_HELPER_SERVICE
+            from agent_galaxy.adb import IME_HELPER_PACKAGE, IME_HELPER_SERVICE
 
             ok = s.dev.package_installed(IME_HELPER_PACKAGE)
             s.dev.shell(f"ime enable {IME_HELPER_SERVICE}")

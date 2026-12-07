@@ -1,6 +1,6 @@
 """Open each app, wait for the screen to settle, observe tree+vision, and record coverage/timing."""
 import json, sys, time
-from agent_android.service import AndroidSession
+from agent_galaxy.service import AndroidSession
 
 serial, out = (sys.argv[1] or None), sys.argv[2]
 apps = sys.argv[3:]
