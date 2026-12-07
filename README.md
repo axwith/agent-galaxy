@@ -12,8 +12,11 @@ AI 에이전트가 ADB로 실제 안드로이드 폰을 읽고 조작하는 Rust
 ## 설치
 
 ```bash
-cargo install --git https://github.com/axwith/agent-galaxy agent-galaxy   # agent-galaxy, agent-galaxy-mcp
+# 비공개 저장소: cargo가 시스템 git(GitHub 로그인)을 쓰도록 환경변수를 붙인다
+CARGO_NET_GIT_FETCH_WITH_CLI=true cargo install --git https://github.com/axwith/agent-galaxy --branch rust agent-galaxy
 ```
+
+`agent-galaxy`, `agent-galaxy-mcp` 두 실행 파일이 깔린다. 여러 번 조작할 땐 `agent-galaxy --allow-control daemon start`를 백그라운드로 띄워 두면 명령이 3~4배 빨라진다.
 
 말로 찾기(Apple Silicon 맥): `agent-galaxy grounding serve` — 처음 한 번 `uvx`로 mlx-vlm과 모델(`mlx-community/UI-Venus-1.5-2B-6bit`)을 받아 `127.0.0.1:8391`에 띄운다. 다른 서버를 쓰려면 `AGENT_GALAXY_GROUNDING_URL`(OpenAI 호환 `/v1/chat/completions`).
 
