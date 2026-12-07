@@ -1016,6 +1016,18 @@ impl AndroidClient {
             Ok(fg) => fg.visible_packages,
             Err(_) => Vec::new(),
         };
+        // In a messenger, Enter sends the message (PR #1 by Bongrak).
+        if act_name == "press_key"
+            && !req.confirm_risky
+            && req.key.as_deref().is_some_and(|k| matches!(k.trim().to_ascii_lowercase().as_str(), "enter" | "return"))
+            && fg_pkgs.iter().any(|p| crate::policy::is_messenger_package(p))
+        {
+            return Err(CoreError::policy_with_details(
+                "APPROVAL_REQUIRED",
+                "Enter in a messenger sends the message; pass --confirm-risky only with the owner's approval.".to_string(),
+                json!({ "foreground": fg_pkgs, "key": req.key }),
+            ));
+        }
         // Never touch the screen during a call (PR #1 by Bongrak); keys like back/home stay allowed.
         if in_call && !req.confirm_risky {
             return Err(CoreError::policy_with_details(

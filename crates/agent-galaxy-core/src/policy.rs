@@ -67,7 +67,49 @@ pub const DEFAULT_BLOCKED_PACKAGE_PREFIXES: &[&str] = &[
     "com.x8bit.bitwarden",
     "com.google.android.apps.authenticator2",
     "com.azure.authenticator",
+    // Cards, brokerages, payment & certification apps (PR #1 by Bongrak)
+    "com.kftc.",
+    "com.citibank.",
+    "com.nhnent.payapp",
+    "com.shcard.",
+    "com.hyundaicard.",
+    "kr.co.samsungcard.",
+    "com.lcacapp",
+    "com.bccard.",
+    "com.kiwoom.",
+    "com.miraeasset.",
+    "com.truefriend.",
+    "com.kbsec.",
+    "com.nhqv.",
+    "com.samsungpop.",
+    "com.daishin.",
+    "com.ebest.",
+    "com.meritz.",
+    "com.kyobo.",
+    "com.hanaw.",
 ];
+
+/// Messengers where Enter means "send" (PR #1 by Bongrak): `key enter` needs explicit approval there.
+pub const MESSENGER_PACKAGE_PREFIXES: &[&str] = &[
+    "com.kakao.talk",
+    "com.towneers.www",
+    "org.telegram.",
+    "com.whatsapp",
+    "com.samsung.android.messaging",
+    "com.google.android.apps.messaging",
+    "com.android.mms",
+    "jp.naver.line.",
+    "com.discord",
+    "com.slack",
+    "com.facebook.orca",
+    "com.instagram.android",
+    "com.nhn.android.band",
+];
+
+pub fn is_messenger_package(pkg: &str) -> bool {
+    let low = pkg.trim().to_ascii_lowercase();
+    MESSENGER_PACKAGE_PREFIXES.iter().any(|p| low.starts_with(p))
+}
 
 /// URI schemes blocked by default to prevent prompt-injection payment/call/intent pivots.
 pub const DEFAULT_BLOCKED_URI_SCHEMES: &[&str] = &[
@@ -532,6 +574,18 @@ fn redact_audit_value(val: &Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn messenger_and_new_finance_packages() {
+        assert!(is_messenger_package("com.kakao.talk"));
+        assert!(is_messenger_package("com.Samsung.Android.Messaging"));
+        assert!(!is_messenger_package("com.android.chrome"));
+        let p = ControlPolicy::from_flags(true, false, false, None, None);
+        for pkg in ["com.kiwoom.heromts", "com.lcacApp", "kr.co.samsungcard.mpocket", "com.kftc.bankpay.android"] {
+            assert!(p.is_sensitive_package(pkg), "{pkg}");
+        }
+        assert!(!p.is_sensitive_package("com.android.settings"));
+    }
 
     #[test]
     fn risky_keywords_with_false_positive_guards() {

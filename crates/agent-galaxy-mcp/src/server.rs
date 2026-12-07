@@ -364,6 +364,12 @@ impl McpServer {
             }
             "act" => {
                 let mut p: ActParams = serde_json::from_value(args)?;
+                let request_id = p.request_id.clone().filter(|s| !s.trim().is_empty());
+                if let Some(ref rid) = request_id {
+                    if agent_galaxy_core::idempotency::seen(self.client.runtime_dir(), rid) {
+                        return Ok((agent_galaxy_core::idempotency::skipped(rid), None));
+                    }
+                }
                 let mut grounding: Option<Value> = None;
                 if let Some(desc) = p.find.clone() {
                     // Read-only grounding first; the description is passed as the label so the
@@ -380,7 +386,7 @@ impl McpServer {
                     p.coord_space = Some("pixel".into());
                     p.element_ref = None;
                     p.selector = None;
-                    p.label = Some(desc);
+                    p.label = Some(agent_galaxy_core::grounding::gate_label(&desc, &loc));
                     grounding = Some(loc);
                 }
                 let act = AndroidAction {
@@ -425,6 +431,15 @@ impl McpServer {
                 let mut res = self.client.act(&act).await?;
                 if let (Some(g), Value::Object(m)) = (grounding, &mut res) {
                     m.insert("grounding".into(), g);
+                }
+                if let Some(rid) = request_id {
+                    let done = res.get("ok").and_then(Value::as_bool) != Some(false) && !self.client.policy().dry_run;
+                    if done {
+                        agent_galaxy_core::idempotency::record(self.client.runtime_dir(), &rid);
+                    }
+                    if let Value::Object(m) = &mut res {
+                        m.insert("request_id".into(), json!(rid));
+                    }
                 }
                 Ok((res, None))
             }

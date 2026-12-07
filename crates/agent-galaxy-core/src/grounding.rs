@@ -191,6 +191,18 @@ pub async fn locate_on_device(
     }))
 }
 
+/// Label to send through the risky-label gate for a grounded tap (PR #1 by Bongrak): the model may land on a
+/// different control than the description says ("파란 버튼" on "결제하기"), so the element under the point wins
+/// when it is risky; otherwise the description itself is checked.
+pub fn gate_label(description: &str, located: &Value) -> String {
+    let under = located["element"]["label"].as_str().unwrap_or("").trim();
+    if !under.is_empty() && crate::policy::risky_keyword(under).is_some() {
+        under.to_string()
+    } else {
+        description.to_string()
+    }
+}
+
 /// Smallest AX element containing (x, y); labeled nodes win over unlabeled containers.
 pub fn element_at(ax: &Value, x: i32, y: i32) -> Option<Value> {
     let mut best: Option<(i64, &Value)> = None;
@@ -256,6 +268,15 @@ mod tests {
         assert_eq!(parse_point("<think>a [1,1]</think> [100, 200]"), Some((100.0, 200.0)));
         assert_eq!(parse_point("[100,200,300,400]"), Some((200.0, 300.0)));
         assert_eq!(parse_point("nothing"), None);
+    }
+
+    #[test]
+    fn gate_label_prefers_risky_control_under_point() {
+        let loc = json!({"element": {"label": "결제하기"}});
+        assert_eq!(gate_label("파란 버튼", &loc), "결제하기");
+        let safe = json!({"element": {"label": "설정 검색"}});
+        assert_eq!(gate_label("검색 버튼", &safe), "검색 버튼");
+        assert_eq!(gate_label("송금 버튼", &json!({})), "송금 버튼");
     }
 
     #[test]

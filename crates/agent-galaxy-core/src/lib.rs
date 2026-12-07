@@ -4,6 +4,7 @@ pub mod backend;
 pub mod control_lock;
 pub mod error;
 pub mod grounding;
+pub mod idempotency;
 pub mod ipc;
 pub mod policy;
 pub mod runtime_paths;

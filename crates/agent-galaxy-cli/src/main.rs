@@ -1151,8 +1151,8 @@ async fn dispatch_command(
                 act.x = loc["x"].as_f64();
                 act.y = loc["y"].as_f64();
                 act.coord_space = Some("pixel".into());
-                // The description itself goes through the risky-label gate ("결제하기 버튼" -> APPROVAL_REQUIRED).
-                act.label = Some(desc.clone());
+                // Risky-label gate sees the description AND the control actually under the point.
+                act.label = Some(agent_galaxy_core::grounding::gate_label(desc, &loc));
                 let mut res = client.act(&act).await?;
                 if let Value::Object(ref mut m) = res {
                     m.insert("find".into(), json!(desc));

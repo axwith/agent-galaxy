@@ -155,6 +155,8 @@ pub struct ActParams {
     pub action: String,
     /// Natural-language target ("파란색 확인 버튼") located with the local UI-Venus model; use when the element is not in the AX tree (canvas, games, WebView). Also checked by the risky-label gate.
     pub find: Option<String>,
+    /// Idempotency key: if a previous call with this id succeeded, the action is not repeated (safe retries).
+    pub request_id: Option<String>,
     pub serial: Option<String>,
     pub x: Option<f64>,
     pub y: Option<f64>,
