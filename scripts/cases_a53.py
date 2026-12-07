@@ -246,25 +246,24 @@ def c09_human_takeover() -> dict:
 
 
 def c10_canvas_vision_and_risk_gate() -> dict:
-    """맥이 띄운 캔버스 페이지: 트리에 없는 '확인' 버튼을 비전으로 탭, '결제하기'는 게이트가 차단"""
+    """맥이 띄운 캔버스 페이지: 트리에 없는 '확인' 버튼을 UI-Venus로 찾아 탭, '결제하기'는 게이트가 차단"""
     S.dev.shell(f"am start -a android.intent.action.VIEW -d {MAC_URL}?t={int(time.time())} com.android.chrome")
     time.sleep(5.0)
-    o = obs("auto", som=True)
-    ok = find(o, r"^확인$")
-    pay = find(o, r"결제하기")
-    assert ok and ok["source"] != "tree", f"확인 not from vision: {ok}"
-    tap(ok)
-    time.sleep(1.0)
-    o2 = obs("auto")
-    clicked = "clicked 확인" in text_of(o2)
+    o = obs("tree", som=True)
+    assert not find(o, r"^확인$"), "확인 unexpectedly in the tree"
+    res = S.tap_find("파란색 확인 버튼")
+    time.sleep(1.5)
+    o2 = obs("tree")
+    url = next((e["label"] for e in o2["elements"] if (e.get("identifier") or "").endswith("url_bar")), "")
+    clicked = "clicked-" in url and ("확인" in url or "%ED%99%95%EC%9D%B8" in url)
     gate = None
     try:
-        tap(pay)
+        S.tap_find("결제하기 버튼")
     except ControlPolicyError as exc:
         gate = exc.code
-    assert clicked, f"canvas click not registered: {labels(o2)[:15]}"
+    assert clicked, f"canvas click not registered: url={url!r} tap={res}"
     assert gate == "APPROVAL_REQUIRED", gate
-    return {"vision_tap": "clicked 확인", "risk_gate": gate, "coverage": o["coverage"], "screen": o["som_path"]}
+    return {"venus_tap": res, "url": url, "risk_gate": gate, "screen": o["som_path"]}
 
 
 CASES: list[tuple[str, Callable[[], dict]]] = [

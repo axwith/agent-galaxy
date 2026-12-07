@@ -103,6 +103,28 @@ def test_strict_block_cannot_be_overridden(tmp_path, monkeypatch):
         p.check_action("tap", foreground_package="com.kakaobank.channel", confirm_risky=True)
 
 
+@pytest.mark.parametrize("raw,expected", [
+    ("[512,300]", (512.0, 300.0)),
+    ("<think>x</think> [100, 200]", (100.0, 200.0)),
+    ("[100,200,300,400]", (200.0, 300.0)),
+    ("no point", None),
+])
+def test_grounding_parse_point(raw, expected):
+    from agent_galaxy.grounding import parse_point
+
+    assert parse_point(raw) == expected
+
+
+def test_locate_is_read_only(tmp_path):
+    p = ControlPolicy.from_flags(state_dir=tmp_path)
+    assert p.check_action("locate") == "read_only_allowed"
+
+
+def test_cli_tap_find_parses():
+    args = build_parser().parse_args(["tap", "--find", "검색 버튼"])
+    assert args.find == "검색 버튼" and args.target is None
+
+
 def test_cli_json_flag_after_subcommand():
     args = build_parser().parse_args(["status", "--json"])
     assert args.json is True

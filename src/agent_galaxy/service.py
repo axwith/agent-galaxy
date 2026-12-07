@@ -93,19 +93,19 @@ class AndroidSession:
             timings["tree_ms"] = round((time.perf_counter() - t) * 1000, 1)
 
         if mode in ("vision", "auto"):
-            from agent_galaxy import vision
+            from agent_galaxy import icons
 
-            if vision.vision_packages_installed():
+            if icons.icons_available():
                 t = time.perf_counter()
                 try:
-                    vision_els = vision.extract_vision_elements(shot)
+                    vision_els = icons.detect_icons(shot)
                 except Exception as exc:
-                    notes.append(f"vision failed: {exc}")
-                timings["vision_ms"] = round((time.perf_counter() - t) * 1000, 1)
+                    notes.append(f"icon detection failed: {exc}")
+                timings["icons_ms"] = round((time.perf_counter() - t) * 1000, 1)
             elif mode == "vision":
-                raise RuntimeError("vision extras not installed: pip install 'agent-galaxy[vision]'")
+                raise RuntimeError("icon detection needs extras: install 'agent-galaxy[vision]'")
             else:
-                notes.append("vision extras not installed; tree only")
+                notes.append("icon detection extras not installed; tree only")
 
         if tree_els and vision_els:
             elements = fuse(tree_els, vision_els, image_height=height)
@@ -116,7 +116,7 @@ class AndroidSession:
 
         som_path = None
         if som:
-            from agent_galaxy.vision import draw_som_markup
+            from agent_galaxy.som import draw_som_markup
 
             som_path = draw_som_markup(shot, elements, shot.with_name(f"{shot.stem}_som.png"))
 
@@ -192,6 +192,49 @@ class AndroidSession:
         if self._gate(action, {"x": x, "y": y, "target": target}, confirm_risky=confirm_risky, label=label):
             (self.dev.long_press if long else self.dev.tap)(x, y)
         return {"ok": True, "action": action, "x": x, "y": y, "label": label, "dry_run": self.policy.dry_run}
+
+    # --- natural-language grounding (UI-Venus) ---------------------------
+    def locate(self, instruction: str) -> dict[str, Any]:
+        """Find where `instruction` ("검색 버튼", "결제하기") is on the current screen. Read-only."""
+        from agent_galaxy.grounding import get_grounder
+
+        self.policy.check_action("locate")
+        out_dir = self.state_dir / "captures"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        shot = out_dir / f"locate-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%f')[:-3]}.png"
+        shot.write_bytes(self.dev.screencap_png())
+        res = get_grounder().locate(shot, instruction)
+        if res is None:
+            return {"ok": False, "error": "NOT_FOUND", "instruction": instruction, "screenshot_path": str(shot)}
+        hit = self._element_at(res.x, res.y)
+        return {"ok": True, "instruction": instruction, **res.to_dict(), "element": hit, "screenshot_path": str(shot)}
+
+    def _element_at(self, x: int, y: int) -> Optional[dict[str, Any]]:
+        """Smallest element of the last observation containing (x, y) — gives the risk gate a real label."""
+        obs = self.last_observation()
+        if not obs:
+            return None
+        best = None
+        for el in obs["elements"]:
+            b = el["bounds"]
+            if b["x"] <= x <= b["x"] + b["width"] and b["y"] <= y <= b["y"] + b["height"]:
+                if best is None or b["width"] * b["height"] < best["bounds"]["width"] * best["bounds"]["height"]:
+                    best = el
+        return {"ref": best["ref"], "label": best["label"], "role": best["role"]} if best else None
+
+    def tap_find(self, instruction: str, *, confirm_risky: bool = False, long: bool = False) -> dict[str, Any]:
+        """Locate by description, then tap. The instruction text itself also goes through the risk gate."""
+        self.policy.check_target_label_risk(instruction, confirm_risky=confirm_risky)
+        loc = self.locate(instruction)
+        if not loc["ok"]:
+            return loc
+        label = (loc.get("element") or {}).get("label")
+        action = "long_press" if long else "tap"
+        x, y = loc["x"], loc["y"]
+        if self._gate(action, {"x": x, "y": y, "find": instruction}, confirm_risky=confirm_risky, label=label):
+            (self.dev.long_press if long else self.dev.tap)(x, y)
+        return {"ok": True, "action": action, "x": x, "y": y, "find": instruction, "element": loc.get("element"),
+                "ground_ms": loc["ms"], "dry_run": self.policy.dry_run}
 
     def swipe(self, direction_or_coords: str, *, duration_ms: int = 350) -> dict[str, Any]:
         w, h = self.dev.screen_size()

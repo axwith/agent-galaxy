@@ -61,8 +61,11 @@ def build_parser() -> argparse.ArgumentParser:
     o.add_argument("--mode", choices=["auto", "tree", "vision", "none"], default="auto")
     o.add_argument("--som", action="store_true", help="also write a Set-of-Mark annotated PNG")
     o.add_argument("--out-dir")
-    t = sub.add_parser("tap", help="tap @eN / 000N / x,y from the last observation")
-    t.add_argument("target")
+    lo = sub.add_parser("locate", help='find a described element with UI-Venus: locate "검색 버튼"')
+    lo.add_argument("instruction")
+    t = sub.add_parser("tap", help='tap @eN / 000N / x,y, or --find "설명" (UI-Venus)')
+    t.add_argument("target", nargs="?")
+    t.add_argument("--find", help="natural-language description of what to tap")
     t.add_argument("--long", action="store_true")
     t.add_argument("--confirm-risky", action="store_true")
     t.add_argument("--observe-after", action="store_true")
@@ -109,8 +112,15 @@ def main(argv: list[str] | None = None) -> int:
             res: Any = s.status()
         elif args.cmd == "observe":
             res = s.observe(mode=args.mode, som=args.som, out_dir=args.out_dir)
+        elif args.cmd == "locate":
+            res = s.locate(args.instruction)
         elif args.cmd == "tap":
-            res = s.tap(args.target, confirm_risky=args.confirm_risky, long=args.long)
+            if args.find:
+                res = s.tap_find(args.find, confirm_risky=args.confirm_risky, long=args.long)
+            elif args.target:
+                res = s.tap(args.target, confirm_risky=args.confirm_risky, long=args.long)
+            else:
+                raise ValueError('tap needs a target (@e4 / 0004 / x,y) or --find "설명"')
             if args.observe_after:
                 s.wait_stable(timeout_s=3.0)
                 res = s.observe(som=args.som)

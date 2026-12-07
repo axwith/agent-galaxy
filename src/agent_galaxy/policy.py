@@ -25,7 +25,7 @@ MUTATING_ACTIONS = frozenset({
     "tap", "double_tap", "long_press", "swipe", "type_text", "press_key", "launch_app", "stop_app",
 })
 READ_ONLY_ACTIONS = frozenset({
-    "observe", "screenshot", "devices", "status", "apps", "wait_stable", "wait_auth", "pause", "resume", "doctor",
+    "observe", "locate", "screenshot", "devices", "status", "apps", "wait_stable", "wait_auth", "pause", "resume", "doctor",
 })
 
 DEFAULT_RISKY_LABEL_KEYWORDS = (

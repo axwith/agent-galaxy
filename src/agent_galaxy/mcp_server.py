@@ -65,9 +65,20 @@ def build_server(session: AndroidSession):
 
     @mcp.tool()
     @guarded
-    def android_tap(target: str, long_press: bool = False, confirm_risky: bool = False) -> dict:
-        """Tap a target from the last observation: '@e4', '0004', or 'x,y' pixels."""
+    def android_tap(target: str = "", find: str = "", long_press: bool = False, confirm_risky: bool = False) -> dict:
+        """Tap a target from the last observation ('@e4', '0004', 'x,y'), or pass `find` with a description
+        ("검색 버튼", "settings gear icon") to let the local UI-Venus model locate it on the current screen."""
+        if find:
+            return session.tap_find(find, long=long_press, confirm_risky=confirm_risky)
+        if not target:
+            return {"error": "INVALID_PARAMS", "message": "give target or find"}
         return session.tap(target, long=long_press, confirm_risky=confirm_risky)
+
+    @mcp.tool()
+    @guarded
+    def android_locate(instruction: str) -> dict:
+        """Read-only: where is the described element on the current screen? Returns pixel x,y (UI-Venus)."""
+        return session.locate(instruction)
 
     @mcp.tool()
     @guarded
