@@ -1012,9 +1012,20 @@ impl AndroidClient {
         let (fg_res, in_call) = tokio::join!(self.backend.get_foreground_state(serial_opt), async {
             if is_input { self.backend.in_call(serial_opt).await } else { false }
         });
-        let fg_pkgs = match fg_res {
-            Ok(fg) => fg.visible_packages,
-            Err(_) => Vec::new(),
+        // One UI 8.5 keyguard reports focused_window=NotificationShade while visible_packages only
+        // lists the app behind it (issue #3, Galaxy A35), so read the focus too.
+        let (fg_pkgs, keyguard_hint) = match fg_res {
+            Ok(fg) => {
+                let win = fg.focused_window.clone().unwrap_or_default();
+                let hint = fg.visible_packages.iter().any(|p| p == "com.android.systemui")
+                    || fg.focused_package.as_deref() == Some("com.android.systemui")
+                    || win.contains("NotificationShade")
+                    || win.contains("Keyguard")
+                    || win.contains("StatusBar");
+                (fg.visible_packages, hint)
+            }
+            // Unknown foreground: be conservative and probe the lock state.
+            Err(_) => (Vec::new(), true),
         };
         // In a messenger, Enter sends the message (PR #1 by Bongrak).
         if act_name == "press_key"
@@ -1039,9 +1050,7 @@ impl AndroidClient {
 
         // Lock gate: never tap/type/launch behind the keyguard (apps opened "successfully" behind the
         // lock screen on a Galaxy A53). Only pay for a full status probe when SystemUI is in front.
-        if !matches!(act_name.as_str(), "press_key" | "press_button" | "home" | "back")
-            && fg_pkgs.iter().any(|p| p == "com.android.systemui")
-        {
+        if !matches!(act_name.as_str(), "press_key" | "press_button" | "home" | "back") && keyguard_hint {
             if let Ok(st) = self.backend.get_status(serial_opt).await {
                 if st.locked || st.biometric_prompt {
                     return Err(CoreError::policy_with_details(
@@ -1164,7 +1173,32 @@ impl AndroidClient {
                 let space_name = req.coord_space.as_deref().unwrap_or("pixel");
                 if space_name.eq_ignore_ascii_case("pixel") && rx >= 0.0 && ry >= 0.0 {
                     // Pixel coordinates need no conversion: skip the geometry round-trip (~0.2 s over Wi-Fi).
-                    resolved_xy = Some((rx.round() as i32, ry.round() as i32));
+                    let (px, py) = (rx.round() as i32, ry.round() as i32);
+                    resolved_xy = Some((px, py));
+                    // A bare coordinate skipped the risky-label gate (issue #3: tapping the voice-search
+                    // spot opened the mic permission prompt). Borrow the label of the smallest labeled
+                    // element under the point from the latest observation, if it is still the same app.
+                    if resolved_label.is_none() {
+                        let guard = self.last_obs.lock().unwrap();
+                        if let Some(o) = guard.as_ref() {
+                            let same_app = match &o.foreground_package {
+                                Some(was) => fg_pkgs.is_empty() || fg_pkgs.iter().any(|p| p == was),
+                                None => true,
+                            };
+                            if same_app {
+                                resolved_label = o
+                                    .elements
+                                    .iter()
+                                    .filter(|e| !e.label.trim().is_empty())
+                                    .filter(|e| {
+                                        let b = &e.bounds;
+                                        px >= b.x && px < b.x + b.width && py >= b.y && py < b.y + b.height
+                                    })
+                                    .min_by_key(|e| e.bounds.width as i64 * e.bounds.height as i64)
+                                    .map(|e| e.label.clone());
+                            }
+                        }
+                    }
                 } else {
                     let geom = self.backend.get_geometry(serial_opt).await?;
                     let space = CoordinateSpace::parse(space_name)?;

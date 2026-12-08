@@ -361,14 +361,19 @@ pub fn parse_call_state(telephony_out: &str, telecom_out: &str) -> CallState {
     let mut telecom_calls = Vec::new();
     let mut is_voip = false;
     let mut in_calls_section = false;
+    let mut calls_indent = 0usize;
+    let indent_of = |l: &str| l.len() - l.trim_start().len();
     for line in telecom_out.lines() {
         let trimmed = line.trim();
         if trimmed.starts_with("mCalls:") {
             in_calls_section = true;
+            calls_indent = indent_of(line);
             continue;
         }
         if in_calls_section {
-            if trimmed.is_empty() || (!line.starts_with(' ') && !line.starts_with('\t')) {
+            // `  mCalls:` is followed by sibling sections at the same indent (`  mCallAudioManager:`)
+            // whose history lines mention ACTIVE/RINGING — those are not live calls (issue #3).
+            if trimmed.is_empty() || indent_of(line) <= calls_indent {
                 in_calls_section = false;
                 continue;
             }
@@ -629,5 +634,25 @@ mod tests {
         let owner = parse_active_uiautomation(proc_out, "");
         assert!(owner.active);
         assert_eq!(owner.package.as_deref(), Some("com.example.helper"));
+    }
+}
+
+#[cfg(test)]
+mod call_state_issue3_tests {
+    use super::parse_call_state;
+
+    #[test]
+    fn empty_mcalls_with_sibling_history_is_idle() {
+        let telecom = "CallsManager: \n  mCalls: \n  mCallAudioManager:\n    Ringing calls:\n    Call Route History\n      2026-12-07 - RINGING ACTIVE route\n";
+        let st = parse_call_state("Phone Id=0\n  mCallState=0\n", telecom);
+        assert!(!st.in_call, "{st:?}");
+        assert_eq!(st.state, "idle");
+    }
+
+    #[test]
+    fn real_call_inside_mcalls_is_detected() {
+        let telecom = "CallsManager: \n  mCalls: \n    [TC@1, RINGING, null]\n  mCallAudioManager:\n";
+        let st = parse_call_state("", telecom);
+        assert!(st.in_call && st.ringing, "{st:?}");
     }
 }
