@@ -33,12 +33,3 @@ DEALINGS IN THE SOFTWARE.
 
 `mlx-community/UI-Venus-1.5-2B-6bit` (from inclusionAI/UI-Venus-1.5-2B) is fetched by `agent-galaxy grounding serve`
 under its own license; check it before redistributing model files.
-
-## legacy-python/ (previous Python implementation, kept for reference)
-
-- `legacy-python/src/agent_galaxy/som.py` and parts of `policy.py`/`elements.py` are ported from
-  minpeter/agent-iphone-experiments (MIT, Copyright (c) 2026 agent-iphone contributors), a private collaboration:
-  do not publish this project without the owner's permission.
-- The optional Android IME helper APK and its adb contract come from callstack/agent-device
-  (MIT, Copyright (c) 2026 Callstack).
-- OmniParser icon_detect ONNX weights are downloaded at runtime (AGPL-3.0 — check before redistribution).

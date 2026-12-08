@@ -1,82 +1,117 @@
 # agent-galaxy
 
-AI 에이전트가 ADB로 실제 안드로이드 폰을 읽고 조작하는 Rust CLI·MCP 서버. 실행 파일 하나(약 11MB), 폰에 앱 설치 없음.
+AI 에이전트(Claude Code·Codex 등)가 **실제 안드로이드 폰**을 보고, 찾고, 누르고, 입력하게 해 주는 Rust CLI·MCP 서버입니다. 맥에서 ADB(USB 또는 무선)로 폰을 조작하고, 폰에는 앱을 설치하지 않습니다.
 
-- 화면 읽기: 폰 안에서 도는 보조 프로그램으로 접근성 트리를 읽고 `@e1..@eN` 번호를 붙인다(`observe --som`은 번호 배지 이미지까지). 선택자로 찾기(`find 'label~="배터리"'`)도 된다.
-- 말로 찾기: 로컬 UI-Venus 모델이 "파란색 확인 버튼"처럼 설명한 대상을 화면에서 찾는다(`locate`, `tap --find`). 캔버스·게임·웹뷰처럼 트리가 비어 있는 화면용. OCR은 쓰지 않는다.
-- 한글 입력: 클립보드 붙여넣기 → 접근성 텍스트 설정 순으로 넣고 원래 클립보드를 복원한다. 입력창이 포커스되지 않았으면 `NO_FOCUSED_FIELD`로 실패를 알린다.
-- 안전장치: 기본 읽기 전용(`--allow-control`), 금융·지갑·인증 앱 차단, 송금·결제·삭제 같은 위험 단어 승인 요구(`--find` 설명에도 적용), 잠금 화면에서 조작 거부(`wait-auth`), `pause`/`resume`(resume은 터미널 전용), 감사 로그.
+<p align="center">
+  <img src="docs/images/demo-x-to-docs.gif" width="280" alt="폰 크롬에서 X 검색 → 글 수집 → 구글 문서 저장 → 폰에서 문서 열기 (2배속)"/>
+</p>
 
-- 코드 모드: 여러 단계 작업은 한 단계씩 부르지 않고 JS 워크플로 하나로 짜서 `script`로 한 번에 돌린다(`android.*` SDK — read·tapFind·openUri·swipe 등). 예제 `workflows/` — 유튜브 검색·재생, X 최신 글 수집 → 구글 문서(`x_to_docs.py`). MCP 서버도 접속한 에이전트에게 같은 규칙을 안내한다.
+<p align="center"><sub>스크립트 한 번 실행: 폰 크롬에서 X 검색 → 화면을 내리며 글 10개 수집 → 구글 문서로 저장 → 폰에서 문서 열기. 실제 25초(위 GIF는 2배속). 갤럭시 A53.</sub></p>
 
-명령 전체: `agent-galaxy --help` · 설계 문서 [`docs/COMMANDS.md`](docs/COMMANDS.md)
+![단계별 화면](docs/images/steps-x-to-docs.png)
+
+## 할 수 있는 것
+
+| 하고 싶은 일 | 명령 / MCP 도구 | 어떻게 |
+|---|---|---|
+| 화면 읽기 | `read`, `observe --som` | 폰 안에서 도는 보조 프로그램으로 접근성 트리를 읽고 요소마다 `@e1..@eN` 번호를 붙입니다. `--som`은 번호 배지를 그린 스크린샷까지. |
+| 찾기 | `find 'label~="배터리"'` | 라벨·역할·ID 선택자로 요소 검색 |
+| 말로 찾기 | `locate "파란색 확인 버튼"`, `tap --find "…"` | 로컬 UI-Venus 비전 모델이 설명한 대상을 화면에서 찾습니다. 캔버스·게임·웹뷰처럼 트리가 빈 화면용. |
+| 누르기·밀기 | `tap @e7`, `swipe up`, `scroll down --until '…'`, `key enter`, `back`, `home` | 번호·선택자·좌표·설명 중 하나로 대상 지정 |
+| 한글 입력 | `type "안녕하세요"`, `fill @e12 "…"` | 클립보드 붙여넣기로 넣고 원래 클립보드를 복원. 입력창이 없으면 `NO_FOCUSED_FIELD`로 실패를 알림 |
+| 앱·링크 열기 | `launch com.android.settings`, `launch --uri https://…` | 패키지·액티비티·딥링크 |
+| 여러 단계 자동화 | `script --code "…"` | 작업 전체를 JS로 짜서 한 번에 실행(아래 **코드 모드**) |
+| 기다리기 | `wait --text "완료"`, `wait-ready` | 조건이 맞을 때까지 폴링 |
+| 녹화·로그 | `record start/stop`, `logcat` | 소유자 전용 파일(0600)로 저장 |
+| 연결 관리 | `pair-wifi`, `connect keep`, `connect restore` | 무선 페어링, 고정 포트 열기, 끊기면 응답하는 포트로만 재접속 |
+| 사람에게 넘기기 | `pause`, `resume`, `wait-auth` | 잠금·지문·결제 화면은 사람에게 넘기고 기다림 |
+
+전체 명령: `agent-galaxy --help` · 설계: [`docs/COMMANDS.md`](docs/COMMANDS.md)
+
+## 코드 모드 — 한 단계씩 부르지 않기
+
+에이전트가 "누르고 → 화면 확인하고 → 다시 누르기"를 반복하면 단계마다 모델 추론 시간이 붙어 느려집니다. agent-galaxy는 **작업 전체를 스크립트 하나로 짜서 한 번에 실행**하는 것을 기본으로 합니다. MCP 서버도 접속한 에이전트에게 "2단계 이상이면 `script` 하나로"라고 안내합니다.
+
+```js
+// workflows/youtube-search.js (요약) — 유튜브 검색 → 스크롤 → 영상 열기
+if (android.status().locked) throw new Error("LOCKED");
+android.openUri("https://www.youtube.com/results?search_query=" + encodeURIComponent(args.query));
+for (let i = 0; i < 20; i++) {                       // 결과가 뜰 때까지 트리 폴링
+  const r = android.read({ app_only: true });
+  if ((r.elements || []).some(e => (e.label || "").includes(args.query))) break;
+  android.sleep(300);
+}
+android.swipe("up");
+android.tapFind("광고가 아닌 첫 번째 영상의 썸네일");   // UI-Venus + 위험 버튼 차단
+```
+
+```bash
+agent-galaxy --allow-control script --code "$(cat workflows/youtube-search.js)" --args '{"query":"Claude Code"}'
+```
+
+SDK(`android.*`): `status` `read` `find` `observe` `screenshot` `locate` `tapFind` `tap` `type` `swipe` `scroll` `key` `back` `home` `launch` `openUri` `sleep` `log`, 인자는 `args`.
+
+예제 [`workflows/`](workflows): 유튜브 검색·재생(`youtube-search.js`), X 검색 글 수집(`x-search-latest.js`), X 글 → 구글 문서 저장 → 폰에서 열기(`x_to_docs.py`, 크롬 개발자 도구 연결로 페이지를 직접 읽음).
+
+## 안전장치
+
+- **기본은 읽기 전용.** 조작하려면 `--allow-control`.
+- **잠금 화면**: 잠겨 있거나 생체 인증 창이 뜨면 조작을 거부(`AUTH_REQUIRED`). PIN·지문은 절대 대신 넣지 않습니다.
+- **위험 버튼**: 송금·결제·삭제·전송·공유·허용·전화 걸기 같은 단어가 붙은 버튼은 승인(`--confirm-risky`) 없이 누르지 않습니다. `--find` 설명과, 실제로 짚은 자리의 라벨 둘 다 검사합니다.
+- **금융·인증 앱 차단**, 메신저에서 Enter(=전송) 차단, 통화 중 조작 차단(`IN_CALL`).
+- **화면이 바뀌었으면 거부**: 관찰한 뒤 다른 앱이 앞에 오면 옛 `@eN` 번호로는 누르지 않습니다(`STALE_OBSERVATION`).
+- `pause`로 사람이 넘겨받고, `resume`은 로컬 터미널에서만. 모든 조작은 감사 로그(`audit`)에 남고 입력한 글자는 가려집니다.
 
 ## 설치
 
+필요한 것: Rust(cargo), `adb`(Android platform-tools), 개발자 옵션의 USB 디버깅 또는 무선 디버깅.
+
 ```bash
-# 비공개 저장소: cargo가 시스템 git(GitHub 로그인)을 쓰도록 환경변수를 붙인다
-CARGO_NET_GIT_FETCH_WITH_CLI=true cargo install --git https://github.com/axwith/agent-galaxy agent-galaxy
+cargo install --git https://github.com/axwith/agent-galaxy agent-galaxy
 ```
 
-`agent-galaxy`, `agent-galaxy-mcp` 두 실행 파일이 깔린다. 여러 번 조작할 땐 `agent-galaxy --allow-control daemon start`를 백그라운드로 띄워 두면 명령이 3~4배 빨라진다.
+`agent-galaxy`, `agent-galaxy-mcp` 두 실행 파일이 깔립니다.
 
-말로 찾기(Apple Silicon 맥): `agent-galaxy grounding serve` — 처음 한 번 `uvx`로 mlx-vlm과 모델(`mlx-community/UI-Venus-1.5-2B-6bit`)을 받아 `127.0.0.1:8391`에 띄운다. 다른 서버를 쓰려면 `AGENT_GALAXY_GROUNDING_URL`(OpenAI 호환 `/v1/chat/completions`).
+말로 찾기(Apple Silicon 맥):
 
-Claude Code:
+```bash
+agent-galaxy grounding serve   # 처음 한 번 uvx로 mlx-vlm과 UI-Venus-1.5-2B(6bit)를 받아 127.0.0.1:8391에 띄움
+```
+
+다른 서버를 쓰려면 `AGENT_GALAXY_GROUNDING_URL`(OpenAI 호환 `/v1/chat/completions`).
+
+Claude Code에 붙이기:
 
 ```bash
 claude mcp add -s user agent-galaxy -- agent-galaxy-mcp --allow-control
-cp -R skill/agent-galaxy ~/.claude/skills/     # 요청을 6갈래로 보내는 라우터 스킬
+cp -R skill/agent-galaxy ~/.claude/skills/     # 요청을 연결·보기·손·흐름·안전·진단으로 보내는 라우터 스킬
 ```
 
-## 쓰기
+## 빠른 시작
 
 ```bash
 agent-galaxy doctor --device                       # 점검
 agent-galaxy pair-wifi 192.168.0.12:37123 123456   # 무선 디버깅 첫 페어링
-agent-galaxy connect keep                          # 고정 포트 5555 열기(재부팅 전까지, 같은 와이파이에 노출)
-agent-galaxy connect restore                       # 끊기면: 저장된 주소 중 응답하는 포트에만 재접속
+agent-galaxy connect keep                          # 고정 포트 5555(재부팅 전까지, 같은 와이파이에 노출)
+agent-galaxy --allow-control daemon start &        # 여러 번 조작할 땐 데몬 — 명령이 3~4배 빨라짐
 agent-galaxy observe --som -o /tmp/screen.png      # 번호 목록 + 배지 이미지
-agent-galaxy locate "설정 검색 버튼"                  # 말로 위치 찾기 (읽기 전용)
 agent-galaxy --allow-control tap @e7
 agent-galaxy --allow-control tap --find "파란색 확인 버튼"
 agent-galaxy --allow-control fill @e12 "안녕하세요"
 agent-galaxy --allow-control scroll down --until 'label~="휴대전화 정보"'
-agent-galaxy --allow-control launch com.android.settings
-agent-galaxy pause "내가 할게"; agent-galaxy resume
-agent-galaxy policy; agent-galaxy audit --tail 20
+agent-galaxy pause --reason "내가 할게"; agent-galaxy resume
 ```
 
-## 실측 (2026-12-07, 갤럭시 A53 5G · Android 16 / One UI 8.0 · 무선 ADB)
+`@e7` 같은 번호를 여러 CLI 호출에 걸쳐 쓰려면 데몬이 떠 있어야 합니다(관찰 결과를 데몬이 들고 있음).
 
-`python3 scripts/cases_rust.py ./target/release/agent-galaxy out.json` — 실기기 10케이스 + 말로 찾기 정확도(데몬 자동 기동).
+## 실측 (갤럭시 A53 5G · Android 16 / One UI 8.0)
 
-- 10케이스 10/10 통과(설정 배터리·한글 검색·스크롤로 Android 버전, 스톱워치, Chrome 주소·한글 검색, Play 스토어 한글 검색, 길게 누르기 메뉴, 일시정지 차단, 캔버스 버튼 `tap --find` + 결제 버튼 차단). 케이스당 4.5~17.6초, 전체 201초.
-- 말로 찾기 12/12(정답 = 라벨을 품은 가장 작은 클릭 가능 요소), 중앙값 1.23초.
-- 명령별 지연(데몬 경유, 3회 중앙값): 트리 읽기 0.38초 · 스크린샷 0.59초 · 관찰 1.28초 · 탭 0.63초 · 말로 찾기 1.70초. 데몬 없이: 1.92 · 0.70 · 2.72 · 0.66 · 4.19초.
+- 실기기 10케이스 10/10(설정 검색·스크롤, 스톱워치, 크롬·Play 스토어 한글 검색, 길게 누르기, 일시정지 차단, 캔버스 버튼 `--find` + 결제 버튼 차단) — `scripts/cases_rust.py`.
+- 말로 찾기 12/12, 중앙값 1.23초.
+- 명령 지연(데몬 경유, 중앙값): 트리 읽기 0.38초 · 스크린샷 0.59초 · 관찰 1.28초 · 탭 0.63초 · 말로 찾기 1.70초.
+- 무선 캡처는 `screencap -j`(JPEG)로 0.5초(PNG 2.4초·원본 4.0초 대비).
+- 갤럭시 A35(One UI 8.5) USB 실측 보고: [issue #3](https://github.com/axwith/agent-galaxy/issues/3).
 
-속도 개선: `screencap -j`(JPEG) 캡처(무선에서 PNG 2.4초·원본 4.0초 → 0.5초), 캡처 준비 호출 병렬화, 픽셀 좌표 탭의 화면 크기 조회 생략, `locate`의 모델 추론과 트리 읽기 병렬화, 데몬이 떠 있으면 CLI가 자동으로 데몬 경유(보조 프로그램이 연결을 하나만 받아 새 프로세스마다 1~2초 재기동하던 비용 제거).
+## 라이선스
 
-실기기에서 찾아 고친 문제(원본 대비): 무선에서 같은 폰이 두 번 잡혀 `MULTIPLE_DEVICES`로 멈춤, 입력창 없이 붙여넣기해도 성공으로 보고, 열린 키보드 위 스와이프가 글자로 입력됨, 잠금 화면 뒤에서 앱 실행, 데몬 없이 `pause`가 다음 CLI 호출에 안 먹힘(이제 런타임 폴더 파일로 유지), 삼성 시계의 시작 버튼처럼 보조 프로그램 트리에 빠지는 버튼(→ `tap --find`).
-
-안전장치 추가(PR #1 아이디어): One UI 8.5 잠금 화면 신호, 통화 중 조작 차단(`IN_CALL`), 관찰 뒤 앞 앱이 바뀌면 `@eN` 거부(`STALE_OBSERVATION`), 전송·보내기·공유·허용·전화 걸기 등 위험 단어 + 오탐 예외("허용 안 함", "자유 게시판", "Calendar").
-
-## 아직 안 한 것
-
-- UI-Venus는 대상이 화면에 없어도 좌표를 돌려준다. 결과의 `element`를 보고 확인한다.
-- `@e4` 같은 관찰 번호는 데몬이 떠 있을 때만 다른 CLI 호출에서 쓸 수 있다(관찰 결과가 프로세스 메모리에 있음). 데몬 없이 한 번씩 부를 땐 선택자·좌표·`--find`를 쓴다.
-- 관찰 목록에서 클릭 가능한 행(row)의 라벨이 비고 글자가 자식에만 있는 경우가 있다(`locate`는 채워 줌).
-- 잠금 화면 차단: 갤럭시 A53(One UI 8, 무선)에서 실측 통과(2026-12-08). USB·One UI 8.5는 A35 실측 보고(issue #3) 기준.
-
-## 기여
-
-콜라보레이터는 읽기 권한이다. 포크해서 PR을 보내 주세요. main에는 직접 push할 수 없다.
-
-```bash
-gh repo fork axwith/agent-galaxy --clone && cd agent-galaxy
-git checkout -b fix/<주제>
-cargo test --workspace && cargo build --release
-gh pr create --repo axwith/agent-galaxy
-```
-
-이전 Python 구현은 `legacy-python/`에 참고용으로 남아 있다.
+MIT. `crates/`는 minpeter의 [agent-android](https://github.com/minpeter/agent-android) 0.1.0(MIT)을 바탕으로 이름을 바꾸고 고친 것입니다. 고지는 [`NOTICE.md`](NOTICE.md). UI-Venus 모델은 실행 중에 내려받으며 모델 자체의 라이선스를 따릅니다.
