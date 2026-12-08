@@ -114,4 +114,4 @@ agent-galaxy pause --reason "내가 할게"; agent-galaxy resume
 
 ## 라이선스
 
-MIT. `crates/`는 minpeter의 [agent-android](https://github.com/minpeter/agent-android) 0.1.0(MIT)을 바탕으로 이름을 바꾸고 고친 것입니다. 고지는 [`NOTICE.md`](NOTICE.md). UI-Venus 모델은 실행 중에 내려받으며 모델 자체의 라이선스를 따릅니다.
+MIT ([`LICENSE`](LICENSE), 제3자 고지 [`NOTICE.md`](NOTICE.md)). UI-Venus 모델은 실행 중에 내려받으며 모델 자체의 라이선스를 따릅니다.
