@@ -128,7 +128,8 @@ impl McpServer {
                 "serverInfo": {
                     "name": "agent-galaxy",
                     "version": env!("CARGO_PKG_VERSION"),
-                }
+                },
+                "instructions": crate::schemas::CODE_MODE_INSTRUCTIONS,
             })),
             "ping" => Ok(json!({})),
             "tools/list" => Ok(json!({ "tools": self.tools })),

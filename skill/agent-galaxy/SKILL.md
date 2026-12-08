@@ -12,11 +12,12 @@ description: 오너의 안드로이드 폰(갤럭시 A53, 무선 ADB)을 보고�
 | 기기 없음·연결 끊김·재부팅 뒤·"폰 연결해" | connect | references/connect.md |
 | "화면 봐줘", "뭐 떠 있어", "~ 어디 있어", "읽어줘" | look | references/look.md |
 | 열기·누르기·입력·스크롤·뒤로 | do | references/do.md |
-| 여러 단계 작업, 반복 작업, 시험 케이스 | flow | references/flow.md |
+| 여러 단계 작업(2단계 이상) — 코드 모드 워크플로로 한 번에 | flow | references/flow.md |
 | "내가 쓸게", "멈춰", 잠금·지문·결제·송금·삭제 | safety | references/safety.md |
 | 느림·실패 원인·로그·녹화 | debug | references/debug.md |
 
 항상 지키는 것
+- 단계가 2개 이상이면 한 단계씩 명령하지 말고 flow(코드 모드 워크플로)로 짜서 한 번에 돌린다.
 - 시작 전 `agent-galaxy status` 한 번. `locked: true`면 safety로.
 - 대상 지정 우선순위: 관찰 번호 `@e4` > 선택자 `'text="확인"'` > 좌표 `x y` > `--find "설명"`(UI-Venus). 트리에 없을 때만 `--find`.
 - 결제·송금·메시지 발송·삭제·계정 변경·약관 동의는 오너 확인 뒤에만. `--confirm-risky`는 오너 승인 원문이 있을 때만.

@@ -59,6 +59,11 @@ struct Cli {
     #[arg(long, global = true)]
     no_daemon: bool,
 
+    /// Grounding model for `locate` / `tap --find`: fast (default, local UI-Venus 2B) | accurate (Claude Haiku 5.5)
+    /// | any model ID. See `agent-galaxy grounding models`.
+    #[arg(long, global = true, env = "AGENT_GALAXY_GROUNDING_MODEL")]
+    grounding_model: Option<String>,
+
     /// Pretty-print JSON output.
     #[arg(long, global = true)]
     pretty: bool,
@@ -236,9 +241,9 @@ enum Commands {
         #[arg(long)]
         som: bool,
     },
-    /// Find a described element with the local UI-Venus model: `locate "파란색 확인 버튼"` (read-only).
+    /// Find a described element with the grounding model (default local UI-Venus 2B; see --grounding-model): `locate "파란색 확인 버튼"` (read-only).
     Locate { instruction: String },
-    /// Manage the local UI-Venus model server: serve | status | stop.
+    /// Manage the local UI-Venus model server or list grounding models: serve | status | stop | models.
     Grounding {
         #[arg(default_value = "status")]
         action: String,
@@ -486,7 +491,7 @@ enum Commands {
         host_port: String,
         pairing_code: String,
     },
-    /// Connect, disconnect, list, or remove saved Wireless ADB endpoints.
+    /// Wireless ADB endpoints: list | connect <ip:port> | keep [port] (fixed TCP port until reboot) | restore (reconnect a saved endpoint that is listening) | disconnect | remove.
     Connect {
         #[arg(default_value = "list")]
         action: String,
@@ -598,6 +603,9 @@ async fn main() {
         .init();
 
     let cli = Cli::parse();
+    if let Some(m) = cli.grounding_model.as_deref() {
+        agent_galaxy_core::grounding::set_model_override(m);
+    }
     let exit_code = run_cli(cli).await;
     std::process::exit(exit_code);
 }
@@ -1640,17 +1648,28 @@ async fn stay_awake_cmd(client: &Arc<AndroidClient>, cli: &Cli, mode: &str) -> C
     Ok(json!({"ok": true, "outcome": "done", "serial": serial, "stay_on_while_plugged_in": v, "enabled": v != 0}))
 }
 
-/// `grounding serve|status|stop` — run `mlx_vlm.server` with UI-Venus in the background (Apple Silicon).
+/// `grounding serve|status|stop|models` — run `mlx_vlm.server` with UI-Venus in the background (Apple Silicon),
+/// or list the selectable grounding models.
 async fn grounding_cmd(cli: &Cli, action: &str) -> CoreResult<Value> {
-    use agent_galaxy_core::grounding::{DEFAULT_MODEL, DEFAULT_URL, MODEL_ENV, URL_ENV};
+    use agent_galaxy_core::grounding::{current_model, is_cloud, DEFAULT_MODEL, DEFAULT_URL, MODEL_CHOICES, URL_ENV};
     let rt = resolve_runtime_dir(cli.runtime_dir.as_deref());
     let pid_file = rt.join("grounding.pid");
     let url = std::env::var(URL_ENV).unwrap_or_else(|_| DEFAULT_URL.into());
-    let model = std::env::var(MODEL_ENV).unwrap_or_else(|_| DEFAULT_MODEL.into());
+    let selected = current_model();
+    let backend = if is_cloud(&selected) { "cloud" } else { "local" };
+    // The local server only ever hosts a local model; with a cloud model selected it serves the `fast` default.
+    let model = if is_cloud(&selected) { DEFAULT_MODEL.to_string() } else { selected.clone() };
     let port = url.rsplit_once(':').and_then(|(_, p)| p.split('/').next()?.parse::<u16>().ok()).unwrap_or(8391);
     let alive = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_ok();
     match action {
-        "status" => Ok(json!({"ok": true, "outcome": "done", "running": alive, "url": url, "model": model})),
+        "models" => Ok(json!({
+            "ok": true, "outcome": "done", "selected": selected, "backend": backend,
+            "recommended": ["fast", "accurate"],
+            "choices": MODEL_CHOICES.iter().map(|(name, id, note)| json!({"name": name, "model": id, "note": note})).collect::<Vec<_>>(),
+            "usage": "--grounding-model fast|accurate|<model id>  (or AGENT_GALAXY_GROUNDING_MODEL)",
+        })),
+        "status" => Ok(json!({"ok": true, "outcome": "done", "selected": selected, "backend": backend,
+                              "local_server_running": alive, "running": alive, "url": url, "model": model})),
         "stop" => {
             let pid = std::fs::read_to_string(&pid_file).ok().and_then(|s| s.trim().parse::<i32>().ok());
             if let Some(pid) = pid {
@@ -1695,6 +1714,6 @@ async fn grounding_cmd(cli: &Cli, action: &str) -> CoreResult<Value> {
             }
             Err(CoreError::coded("GROUNDING_TIMEOUT", format!("model server did not come up; see {}", rt.join("grounding.log").display())))
         }
-        other => Err(CoreError::coded("INVALID_PARAMS", format!("grounding action must be serve|status|stop, got {other:?}"))),
+        other => Err(CoreError::coded("INVALID_PARAMS", format!("grounding action must be serve|status|stop|models, got {other:?}"))),
     }
 }

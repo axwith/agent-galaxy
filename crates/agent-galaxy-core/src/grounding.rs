@@ -19,6 +19,57 @@ pub const URL_ENV: &str = "AGENT_GALAXY_GROUNDING_URL";
 pub const MODEL_ENV: &str = "AGENT_GALAXY_GROUNDING_MODEL";
 pub const DEFAULT_URL: &str = "http://127.0.0.1:8391/v1/chat/completions";
 pub const DEFAULT_MODEL: &str = "mlx-community/UI-Venus-1.5-2B-6bit";
+/// Recommended preset `accurate`: Claude Haiku 5.5 pointing directly at the screenshot (via an OpenAI-compatible router).
+pub const ACCURATE_MODEL: &str = "anthropic/claude-haiku-5-5";
+/// OpenAI-compatible base URL (ending in `/api/v1` or `/v1`) and bearer key for cloud models.
+pub const CLOUD_URL_ENV: &str = "AGENT_GALAXY_CLOUD_URL";
+pub const CLOUD_KEY_ENV: &str = "AGENT_GALAXY_CLOUD_KEY";
+/// tikeytaka vault entries used when the env vars above are unset.
+const VAULT_URL: &str = "insane-router-url";
+const VAULT_KEY: &str = "insane-router-key-agent-galaxy";
+
+/// Cloud model namespaces; anything else (e.g. `mlx-community/...`) goes to the local server.
+const CLOUD_PREFIXES: &[&str] = &["anthropic/", "openai/", "openai-direct/", "google/", "x-ai/"];
+
+/// Grounding model choices shown to users. Only the first two are recommended; the rest are measured
+/// alternatives (Korean mobile web, 132 targets, 2026-12-07) that can be passed by ID.
+pub const MODEL_CHOICES: &[(&str, &str, &str)] = &[
+    ("fast", DEFAULT_MODEL, "recommended default: local UI-Venus 2B, Korean 84.8%, 0.75 s, screen stays on this Mac"),
+    ("accurate", ACCURATE_MODEL, "recommended when accuracy matters: Korean 93.9%, 1.83 s, screenshot sent to the router"),
+    ("anthropic/claude-opus-5-5", "anthropic/claude-opus-5-5", "Korean 94.7%, 2.45 s (highest)"),
+    ("anthropic/claude-sonnet-5-5", "anthropic/claude-sonnet-5-5", "Korean 94.7%, 2.59 s"),
+    ("anthropic/claude-fable-5-2", "anthropic/claude-fable-5-2", "Korean 92.4%, 1.36 s (fastest cloud)"),
+    ("mlx-community/UI-Venus-1.5-8B-4bit", "mlx-community/UI-Venus-1.5-8B-4bit", "local, Korean 91.7%, 2.06 s"),
+    ("x-ai/*", "x-ai/*", "not recommended: Grok scored 41-53% on coordinates"),
+];
+
+static MODEL_OVERRIDE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Set the grounding model for this process (CLI `--grounding-model`); wins over the env var.
+pub fn set_model_override(name: &str) {
+    let _ = MODEL_OVERRIDE.set(name.to_string());
+}
+
+/// `fast`/empty -> local UI-Venus 2B, `accurate` -> Haiku 5.5, anything else is taken as a model ID.
+pub fn resolve_model(name: &str) -> String {
+    match name.trim() {
+        "" | "fast" => DEFAULT_MODEL.into(),
+        "accurate" => ACCURATE_MODEL.into(),
+        other => other.into(),
+    }
+}
+
+/// Model in effect: `--grounding-model`, else `AGENT_GALAXY_GROUNDING_MODEL`, else `fast`.
+pub fn current_model() -> String {
+    let name = MODEL_OVERRIDE.get().cloned().or_else(|| std::env::var(MODEL_ENV).ok()).unwrap_or_default();
+    resolve_model(&name)
+}
+
+pub fn is_cloud(model: &str) -> bool {
+    CLOUD_PREFIXES.iter().any(|p| model.starts_with(p))
+}
+
+const CLOUD_PROMPT: &str = "You control an Android phone. Task: {}\nWhere should be tapped? Answer with only the point as [x,y], where x and y are normalized to 0-1000 of the image width and height.";
 
 const VENUS_PROMPT: &str = "Output the center point of the position corresponding to the following instruction: \n{}. \n\nThe output should just be the coordinates of a point, in the format [x,y].";
 
@@ -125,26 +176,129 @@ fn io_err(e: std::io::Error) -> CoreError {
     CoreError::coded("GROUNDING_ERROR", e.to_string())
 }
 
+/// Longest side <= 1024 px, JPEG q82 — the input size the cloud models were measured with.
+fn small_jpeg_b64(png: &[u8]) -> CoreResult<String> {
+    let img = image::load_from_memory_with_format(png, image::ImageFormat::Png)
+        .map_err(|e| CoreError::coded("GROUNDING_ERROR", format!("decode screenshot: {e}")))?;
+    let longest = img.width().max(img.height());
+    let img = if longest > 1024 { img.resize(1024, 1024, image::imageops::FilterType::Lanczos3) } else { img };
+    let mut out = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 82)
+        .encode_image(&img.to_rgb8())
+        .map_err(|e| CoreError::coded("GROUNDING_ERROR", format!("encode JPEG: {e}")))?;
+    Ok(base64::engine::general_purpose::STANDARD.encode(out))
+}
+
+fn vault_get(name: &str) -> Option<String> {
+    let tkt = dirs::home_dir()?.join(".claude/plugins/marketplaces/gptaku-plugins/plugins/tikeytaka/bin/tkt");
+    if !tkt.exists() {
+        return None;
+    }
+    let out = std::process::Command::new("bash").arg(tkt).args(["get", name]).output().ok()?;
+    let v = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    (out.status.success() && !v.is_empty()).then_some(v)
+}
+
+/// Router base URL and key: env vars first, else the tikeytaka vault. The key never goes on a command line.
+fn cloud_credentials() -> CoreResult<(String, String)> {
+    // A vault read costs ~0.6 s; the MCP server and repeated calls reuse the first successful lookup.
+    static CACHE: std::sync::OnceLock<(String, String)> = std::sync::OnceLock::new();
+    if let Some(c) = CACHE.get() {
+        return Ok(c.clone());
+    }
+    let c = read_cloud_credentials()?;
+    Ok(CACHE.get_or_init(|| c).clone())
+}
+
+fn read_cloud_credentials() -> CoreResult<(String, String)> {
+    let env = |k: &str| std::env::var(k).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    let url = env(CLOUD_URL_ENV).or_else(|| vault_get(VAULT_URL));
+    let key = env(CLOUD_KEY_ENV).or_else(|| vault_get(VAULT_KEY));
+    match (url, key) {
+        (Some(u), Some(k)) if u.starts_with("https://") || u.starts_with("http://127.0.0.1") => Ok((u, k)),
+        (Some(_), Some(_)) => Err(CoreError::coded("GROUNDING_UNAVAILABLE", format!("{CLOUD_URL_ENV} must be https://"))),
+        _ => Err(CoreError::coded(
+            "GROUNDING_UNAVAILABLE",
+            format!("cloud grounding needs {CLOUD_URL_ENV} and {CLOUD_KEY_ENV} (or vault entries {VAULT_URL} / {VAULT_KEY}); use --grounding-model fast for the local model"),
+        )),
+    }
+}
+
+/// POST to `<base>/chat/completions` through the system `curl` (TLS without a new dependency).
+/// The body goes in a 0600 temp file and the Authorization header through `--config -` on stdin.
+async fn post_cloud(body: &Value, timeout: Duration) -> CoreResult<Value> {
+    let (base, key) = cloud_credentials()?;
+    let url = format!("{}/chat/completions", base.trim_end_matches('/'));
+    let mut file = tempfile::NamedTempFile::new().map_err(io_err)?;
+    std::io::Write::write_all(&mut file, &serde_json::to_vec(body).unwrap_or_default()).map_err(io_err)?;
+    let mut child = tokio::process::Command::new("curl")
+        .args(["-sS", "--max-time", &timeout.as_secs().to_string(), "-X", "POST", &url])
+        .args(["-H", "Content-Type: application/json", "-A", concat!("agent-galaxy/", env!("CARGO_PKG_VERSION"))])
+        .arg("--data-binary")
+        .arg(format!("@{}", file.path().display()))
+        .args(["-w", "\n%{http_code}", "--config", "-"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|e| CoreError::coded("GROUNDING_UNAVAILABLE", format!("cannot run curl: {e}")))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(format!("header = \"Authorization: Bearer {key}\"\n").as_bytes()).await.map_err(io_err)?;
+    }
+    let out = tokio::time::timeout(timeout + Duration::from_secs(5), child.wait_with_output())
+        .await
+        .map_err(|_| CoreError::coded("GROUNDING_TIMEOUT", "cloud grounding did not answer in time."))?
+        .map_err(io_err)?;
+    drop(file);
+    let text = String::from_utf8_lossy(&out.stdout).to_string();
+    let (json_txt, code) = text.rsplit_once('\n').unwrap_or(("", text.as_str()));
+    if code.trim() != "200" {
+        let err = String::from_utf8_lossy(&out.stderr);
+        let detail: String = format!("{} {}", json_txt.trim(), err.trim()).chars().take(300).collect();
+        return Err(CoreError::coded("GROUNDING_ERROR", format!("cloud grounding answered HTTP {}: {detail}", code.trim())));
+    }
+    serde_json::from_str(json_txt.trim()).map_err(|e| CoreError::coded("GROUNDING_ERROR", format!("bad JSON from router: {e}")))
+}
+
 /// Ask the model where `instruction` is on `png` (raw PNG bytes); returns device pixel coordinates.
 pub async fn locate(png: &[u8], instruction: &str) -> CoreResult<GroundPoint> {
+    locate_with(png, instruction, &current_model()).await
+}
+
+/// Same as [`locate`] with an explicit model (preset name or model ID).
+pub async fn locate_with(png: &[u8], instruction: &str, model: &str) -> CoreResult<GroundPoint> {
     let (w, h) = png_size(png)?;
-    let model = std::env::var(MODEL_ENV).ok().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| DEFAULT_MODEL.into());
-    let b64 = base64::engine::general_purpose::STANDARD.encode(png);
-    let body = json!({
-        "model": model,
-        "max_tokens": 48,
-        "temperature": 0,
-        "messages": [{"role": "user", "content": [
-            {"type": "image_url", "image_url": {"url": format!("data:image/png;base64,{b64}")}},
-            {"type": "text", "text": VENUS_PROMPT.replace("{}", instruction)}
-        ]}]
-    });
+    let model = resolve_model(model);
     let t = Instant::now();
-    let resp = post_json(&body, Duration::from_secs(90)).await?;
+    let resp = if is_cloud(&model) {
+        let body = json!({
+            "model": model,
+            "max_tokens": 2000,
+            "messages": [{"role": "user", "content": [
+                {"type": "image_url", "image_url": {"url": format!("data:image/jpeg;base64,{}", small_jpeg_b64(png)?)}},
+                {"type": "text", "text": CLOUD_PROMPT.replace("{}", instruction)}
+            ]}],
+            "provider": {"allow_fallbacks": false}
+        });
+        post_cloud(&body, Duration::from_secs(60)).await?
+    } else {
+        let b64 = base64::engine::general_purpose::STANDARD.encode(png);
+        let body = json!({
+            "model": model,
+            "max_tokens": 48,
+            "temperature": 0,
+            "messages": [{"role": "user", "content": [
+                {"type": "image_url", "image_url": {"url": format!("data:image/png;base64,{b64}")}},
+                {"type": "text", "text": VENUS_PROMPT.replace("{}", instruction)}
+            ]}]
+        });
+        post_json(&body, Duration::from_secs(90)).await?
+    };
     let ms = t.elapsed().as_millis();
     let raw = resp["choices"][0]["message"]["content"].as_str().unwrap_or_default().to_string();
     let (nx, ny) = parse_point(&raw).ok_or_else(|| {
-        CoreError::coded("NOT_FOUND", format!("UI-Venus gave no point for {instruction:?} (raw: {raw:?})"))
+        CoreError::coded("NOT_FOUND", format!("{model} gave no point for {instruction:?} (raw: {raw:?})"))
     })?;
     let cx = nx.clamp(0.0, 1000.0) / 1000.0 * w as f64;
     let cy = ny.clamp(0.0, 1000.0) / 1000.0 * h as f64;
@@ -279,6 +433,29 @@ mod tests {
         let safe = json!({"element": {"label": "설정 검색"}});
         assert_eq!(gate_label("검색 버튼", &safe), "검색 버튼");
         assert_eq!(gate_label("송금 버튼", &json!({})), "송금 버튼");
+    }
+
+    #[test]
+    fn resolves_presets_and_backends() {
+        assert_eq!(resolve_model(""), DEFAULT_MODEL);
+        assert_eq!(resolve_model("fast"), DEFAULT_MODEL);
+        assert_eq!(resolve_model(" accurate "), ACCURATE_MODEL);
+        assert_eq!(resolve_model("anthropic/claude-opus-5-5"), "anthropic/claude-opus-5-5");
+        assert!(!is_cloud(DEFAULT_MODEL));
+        assert!(is_cloud(ACCURATE_MODEL));
+        assert!(!is_cloud("mlx-community/UI-Venus-1.5-8B-4bit"));
+    }
+
+    #[test]
+    fn shrinks_to_jpeg() {
+        let img = image::RgbImage::new(1080, 2400);
+        let mut png = Vec::new();
+        image::DynamicImage::ImageRgb8(img)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let jpg = base64::engine::general_purpose::STANDARD.decode(small_jpeg_b64(&png).unwrap()).unwrap();
+        let out = image::load_from_memory(&jpg).unwrap();
+        assert_eq!((out.width().max(out.height()), &jpg[..2]), (1024, &b"\xff\xd8"[..]));
     }
 
     #[test]

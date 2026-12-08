@@ -2103,6 +2103,57 @@ impl AndroidClient {
                 }
                 Ok(json!({ "ok": true, "outcome": "done", "connected": t, "devices": saved }))
             }
+            "keep" => {
+                // Open the classic TCP port over the current link so the phone is reachable at a
+                // fixed ip:port until reboot (wireless-debugging ports change on every toggle).
+                let port: u16 = target.and_then(|t| t.trim().parse().ok()).unwrap_or(5555);
+                let adb = self.backend.adb_client().ok_or_else(|| {
+                    CoreError::coded("ADB_NOT_FOUND", "ADB client unavailable.")
+                })?;
+                let serial = adb.resolve_serial(None).await?;
+                let ip = adb.wlan_ip(&serial).await.ok_or_else(|| {
+                    CoreError::coded("NO_WIFI_IP", "The phone has no Wi-Fi IPv4 address (wlan0).")
+                })?;
+                adb.tcpip(&serial, port).await?;
+                let ep = format!("{ip}:{port}");
+                let mut listening = false;
+                for _ in 0..20 {
+                    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+                    if AdbClient::port_listening(&ep, std::time::Duration::from_millis(500)).await {
+                        listening = true;
+                        break;
+                    }
+                }
+                if !listening {
+                    return Err(CoreError::coded("ADB_PORT_NOT_LISTENING", format!("adbd did not open {ep}.")));
+                }
+                adb.connect_wifi(&ep).await?;
+                saved.retain(|x| x != &ep);
+                saved.insert(0, ep.clone());
+                write_private_bytes(&saved_path, serde_json::to_string_pretty(&saved)?.as_bytes())?;
+                Ok(json!({ "ok": true, "outcome": "done", "connected": ep, "from": serial,
+                    "note": "Port stays open until reboot and is reachable from this Wi-Fi network. `adb -s <ep> usb` closes it.",
+                    "devices": saved }))
+            }
+            "restore" => {
+                let adb = self.backend.adb_client().ok_or_else(|| {
+                    CoreError::coded("ADB_NOT_FOUND", "ADB client unavailable.")
+                })?;
+                let mut dead = Vec::new();
+                for ep in &saved {
+                    if !AdbClient::port_listening(ep, std::time::Duration::from_millis(800)).await {
+                        dead.push(ep.clone());
+                        continue;
+                    }
+                    if adb.connect_wifi(ep).await.is_ok() {
+                        return Ok(json!({ "ok": true, "outcome": "done", "connected": ep, "not_listening": dead }));
+                    }
+                    dead.push(ep.clone());
+                }
+                Err(CoreError::coded("ADB_PORT_NOT_LISTENING", format!(
+                    "No saved endpoint is listening ({}). Re-pair wireless debugging or use USB, then `connect keep`.",
+                    dead.join(", "))))
+            }
             "disconnect" => {
                 let t = target.ok_or_else(|| {
                     CoreError::coded("INVALID_PARAMS", "disconnect requires ip:port")
@@ -2117,7 +2168,7 @@ impl AndroidClient {
             other => Err(CoreError::coded(
                 "INVALID_PARAMS",
                 format!(
-                    "Unsupported connect action '{other}' (expected connect|disconnect|list|remove)."
+                    "Unsupported connect action '{other}' (expected connect|keep|restore|disconnect|list|remove)."
                 ),
             )),
         }

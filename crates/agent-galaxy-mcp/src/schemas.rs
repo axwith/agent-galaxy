@@ -291,6 +291,8 @@ pub struct RecordParams {
     pub session_key: Option<String>,
 }
 
+pub const CODE_MODE_INSTRUCTIONS: &str = "agent-galaxy controls a real Android phone. CODE MODE FIRST: for any task with 2 or more steps (open app, wait, scroll, tap, verify...), do NOT drive it step by step with act/observe (each round trip adds model latency). Instead: (1) optionally observe once to design, (2) check saved workflows with script{list_only:true}, (3) write the whole flow as one QuickJS script using the android.* SDK (status, read, find, locate, tapFind, tap, type, swipe, openUri, sleep), polling read() for readiness and recording per-step timings, (4) run it with the script tool and read only the returned JSON, (5) on failure fix the failing step and rerun the script. Use single act/observe calls only for one-off actions or inspection. Never set confirm_risky without explicit owner approval.";
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 pub struct ScriptParams {
     /// Inline QuickJS automation script (`android.*` / `phone.*` global SDK).
@@ -367,8 +369,8 @@ pub fn build_tool_definitions_for_profile(
         t("push", format!("Push a local file onto Android under /data/local/tmp/ or /sdcard/Download/. ({ctrl_note})"), schema_of::<PushParams>(profile)),
         t("pull", "Pull a remote Android file to a local 0600 file (read-only).".into(), schema_of::<PullParams>(profile)),
         t("observe", "Capture Android screen PNG + @e1..@eN elements (Helper DEX AX / Vision / OCR fallback) with optional Cobalt #3A5CFF SoM badges and inline JPEG.".into(), schema_of::<ObserveParams>(profile)),
-        t("act", format!("Perform an Android input or app action (tap, swipe, scroll, IME-safe Korean type_text, fill, press_key, launch_app, terminate_app). ({ctrl_note})"), schema_of::<ActParams>(profile)),
-        t("batch", format!("Execute a sequence of Android actions/sleeps/observes with {{{{arg}}}} expansion (halts immediately on outcome=unknown). ({ctrl_note})"), schema_of::<BatchParams>(profile)),
+        t("act", format!("Single step only (for 2+ steps use `script`). Perform an Android input or app action (tap, swipe, scroll, IME-safe Korean type_text, fill, press_key, launch_app, terminate_app). ({ctrl_note})"), schema_of::<ActParams>(profile)),
+        t("batch", format!("Fixed unconditional sequence only (prefer `script` when steps need waits or checks). Execute a sequence of Android actions/sleeps/observes with {{{{arg}}}} expansion (halts immediately on outcome=unknown). ({ctrl_note})"), schema_of::<BatchParams>(profile)),
         t("pause", "Pause AI mutations for human takeover (reads remain live; resume is local operator terminal ONLY).".into(), schema_of::<PauseParams>(profile)),
         t("wait", "Poll until text/selector/screen-change postcondition matches or timeout expires.".into(), schema_of::<WaitParams>(profile)),
         t("wait_auth", "Hand off Keyguard, BiometricPrompt, or FLAG_SECURE screen to human owner and wait for completion.".into(), schema_of::<WaitAuthParams>(profile)),
@@ -379,7 +381,7 @@ pub fn build_tool_definitions_for_profile(
         t("locate", "Read-only: locate a described element on the current screen with the local UI-Venus model (no OCR). Returns pixel x,y and the AX element there. Needs `agent-galaxy grounding serve`.".into(), schema_of::<LocateParams>(profile)),
         t("logcat", "Start, cursor-read, inspect, or stop the resident Android logcat ring buffer.".into(), schema_of::<LogcatParams>(profile)),
         t("record", "Record the Android screen to an owner-only 0600 MP4 file (start, stop, status).".into(), schema_of::<RecordParams>(profile)),
-        t("script", format!("Run an embedded QuickJS Code Mode automation script (`android.*` / `phone.*` SDK) in one call. ({ctrl_note})"), schema_of::<ScriptParams>(profile)),
+        t("script", format!("PREFERRED for any task with 2+ steps: write the whole flow as one QuickJS script and run it in one call instead of calling act/observe step by step. SDK `android.*`: status, read({{app_only}}), find(sel), observe, screenshot(path), locate(desc), tapFind(desc,{{confirm_risky}}), tap(sel|{{ref|x,y}}), type, swipe(dir), scroll, key, back, home, launch(pkg), openUri(uri), sleep(ms), log; `args` = args JSON; poll read() for readiness instead of fixed sleeps; return a JSON result with per-step timings. List saved workflows with list_only. ({ctrl_note})"), schema_of::<ScriptParams>(profile)),
         t("dnd", format!("Inspect or switch Android Do Not Disturb (restores prior zen_mode; reports DND_UNSUPPORTED honestly on Android 8-9). ({ctrl_note})"), schema_of::<DndParams>(profile)),
         t("connect", "List, connect, disconnect, remove, or pair Wireless Debugging Android endpoints.".into(), schema_of::<ConnectParams>(profile)),
         t("diagnose", "Collect a secret-redacted 0600 diagnostic JSON bundle inside the private runtime directory.".into(), schema_of::<DiagnoseParams>(profile)),

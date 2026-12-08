@@ -777,12 +777,56 @@ impl AdbClient {
         Ok(text)
     }
 
+    /// True when something accepts a TCP connection at `host:port`. A port number that is merely
+    /// remembered (setting/property left behind) is not proof adbd listens there - Shizuku-Next
+    /// issue #71 connected to such a dead socket. Probe first, then `adb connect`.
+    pub async fn port_listening(endpoint: &str, timeout: Duration) -> bool {
+        let ep = endpoint.trim().to_string();
+        if !ep.contains(':') || ep.contains("._adb-tls-connect") {
+            return true; // mDNS names are resolved by adb itself; let it try.
+        }
+        matches!(
+            tokio::time::timeout(timeout, tokio::net::TcpStream::connect(ep)).await,
+            Ok(Ok(_))
+        )
+    }
+
+    /// `adb -s <serial> tcpip <port>`: switch adbd to the classic TCP port (cleared on reboot;
+    /// stock Samsung refuses the persistent `persist.adb.tcp.port` to the shell uid).
+    pub async fn tcpip(&self, serial: &str, port: u16) -> ProtocolResult<String> {
+        let p = port.to_string();
+        let (out, err, code) = self
+            .run_bytes(&["-s", serial, "tcpip", &p], Duration::from_secs(15))
+            .await?;
+        if code != 0 {
+            return Err(Self::map_adb_failure(&["tcpip", &p], code, &err));
+        }
+        Ok(String::from_utf8_lossy(&out).trim().to_string())
+    }
+
+    /// The device's IPv4 on wlan0 (None when Wi-Fi is off).
+    pub async fn wlan_ip(&self, serial: &str) -> Option<String> {
+        let out = self
+            .shell(serial, &["ip", "-4", "-o", "addr", "show", "wlan0"], Duration::from_secs(5))
+            .await
+            .ok()?;
+        let tok = out.split_whitespace().skip_while(|t| *t != "inet").nth(1)?;
+        Some(tok.split('/').next()?.to_string())
+    }
+
     pub async fn connect_wifi(&self, endpoint: &str) -> ProtocolResult<String> {
         let ep = endpoint.trim();
         if ep.is_empty() {
             return Err(ProtocolError::coded(
                 "INVALID_PARAMS",
                 "connect requires an endpoint.",
+            ));
+        }
+        if !Self::port_listening(ep, Duration::from_millis(1500)).await {
+            return Err(ProtocolError::with_hint(
+                "ADB_PORT_NOT_LISTENING",
+                format!("Nothing is listening at {ep}."),
+                "The phone rebooted, changed network, or wireless debugging restarted on a new port. Re-pair, or plug USB and run `agent-galaxy connect keep`.",
             ));
         }
         let (out, err, code) = self

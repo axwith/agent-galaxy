@@ -7,6 +7,8 @@ AI 에이전트가 ADB로 실제 안드로이드 폰을 읽고 조작하는 Rust
 - 한글 입력: 클립보드 붙여넣기 → 접근성 텍스트 설정 순으로 넣고 원래 클립보드를 복원한다. 입력창이 포커스되지 않았으면 `NO_FOCUSED_FIELD`로 실패를 알린다.
 - 안전장치: 기본 읽기 전용(`--allow-control`), 금융·지갑·인증 앱 차단, 송금·결제·삭제 같은 위험 단어 승인 요구(`--find` 설명에도 적용), 잠금 화면에서 조작 거부(`wait-auth`), `pause`/`resume`(resume은 터미널 전용), 감사 로그.
 
+- 코드 모드: 여러 단계 작업은 한 단계씩 부르지 않고 JS 워크플로 하나로 짜서 `script`로 한 번에 돌린다(`android.*` SDK — read·tapFind·openUri·swipe 등). 예제 `workflows/` — 유튜브 검색·재생, X 최신 글 수집 → 구글 문서(`x_to_docs.py`). MCP 서버도 접속한 에이전트에게 같은 규칙을 안내한다.
+
 명령 전체: `agent-galaxy --help` · 설계 문서 [`docs/COMMANDS.md`](docs/COMMANDS.md)
 
 ## 설치
@@ -32,6 +34,8 @@ cp -R skill/agent-galaxy ~/.claude/skills/     # 요청을 6갈래로 보내는 
 ```bash
 agent-galaxy doctor --device                       # 점검
 agent-galaxy pair-wifi 192.168.0.12:37123 123456   # 무선 디버깅 첫 페어링
+agent-galaxy connect keep                          # 고정 포트 5555 열기(재부팅 전까지, 같은 와이파이에 노출)
+agent-galaxy connect restore                       # 끊기면: 저장된 주소 중 응답하는 포트에만 재접속
 agent-galaxy observe --som -o /tmp/screen.png      # 번호 목록 + 배지 이미지
 agent-galaxy locate "설정 검색 버튼"                  # 말로 위치 찾기 (읽기 전용)
 agent-galaxy --allow-control tap @e7

@@ -202,6 +202,33 @@ fn run_script_blocking(
                     let sel = parsed.get("selector").unwrap_or(&parsed);
                     handle_cb.block_on(client_cb.find(sel, None, false, None, false))
                 }
+                "locate" => {
+                    let instr = parsed.get("instruction").and_then(Value::as_str).unwrap_or_default().to_string();
+                    let rt = client_cb.runtime_dir().to_path_buf();
+                    handle_cb.block_on(crate::grounding::locate_on_device(&client_cb, None, &rt, &instr))
+                }
+                "tap_find" => {
+                    let instr = parsed.get("instruction").and_then(Value::as_str).unwrap_or_default().to_string();
+                    let rt = client_cb.runtime_dir().to_path_buf();
+                    handle_cb.block_on(async {
+                        let loc = crate::grounding::locate_on_device(&client_cb, None, &rt, &instr).await?;
+                        let act = AndroidAction {
+                            action: "tap".into(),
+                            x: loc["x"].as_f64(),
+                            y: loc["y"].as_f64(),
+                            coord_space: Some("pixel".into()),
+                            label: Some(crate::grounding::gate_label(&instr, &loc)),
+                            confirm_risky: parsed.get("confirm_risky").and_then(Value::as_bool).unwrap_or(false),
+                            session_key: sk_cb.clone(),
+                            ..Default::default()
+                        };
+                        let mut res = client_cb.act(&act).await?;
+                        if let Value::Object(m) = &mut res {
+                            m.insert("grounding".into(), loc);
+                        }
+                        Ok::<Value, CoreError>(res)
+                    })
+                }
                 "act" => {
                     let mut act: AndroidAction = match serde_json::from_value(parsed) {
                         Ok(a) => a,
@@ -241,6 +268,11 @@ fn run_script_blocking(
             observe(opts) { return __unwrap(__host_call("observe", JSON.stringify(opts || {}))); },
             read(opts) { return __unwrap(__host_call("read", JSON.stringify(opts || {}))); },
             find(selector) { return __unwrap(__host_call("find", JSON.stringify({ selector }))); },
+            // UI-Venus grounding: { x, y, element, ms }. tapFind() also runs the risky-label gate.
+            locate(instruction) { return __unwrap(__host_call("locate", JSON.stringify({ instruction }))); },
+            tapFind(instruction, opts) { return __unwrap(__host_call("tap_find", JSON.stringify(Object.assign({ instruction }, opts || {})))); },
+            screenshot(path) { return __unwrap(__host_call("observe", JSON.stringify({ elements_mode: "none", output_path: path, prefer_png: true }))); },
+            openUri(uri) { return this.act({ action: "launch_app", uri }); },
             act(req) { return __unwrap(__host_call("act", JSON.stringify(req || {}))); },
             tap(target) {
                 const req = typeof target === "string" ? { action: "tap", selector: target } : Object.assign({ action: "tap" }, target || {});
