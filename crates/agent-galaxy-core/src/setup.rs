@@ -311,7 +311,11 @@ pub fn setup_codex(dry: bool, source: &str) -> Vec<SetupStep> {
     }
     let (_, out) = run(false, "codex", &["plugin", "marketplace", "list"]);
     let (ok, d) = if out.contains("agent-galaxy") {
-        run(dry, "codex", &["plugin", "marketplace", "upgrade", "agent-galaxy"])
+        match run(dry, "codex", &["plugin", "marketplace", "upgrade", "agent-galaxy"]) {
+            // a local-path marketplace is read live; only Git marketplaces can be upgraded
+            (false, d) if d.contains("not configured as a Git marketplace") => (true, "local marketplace (read live)".to_string()),
+            other => other,
+        }
     } else {
         run(dry, "codex", &["plugin", "marketplace", "add", source])
     };

@@ -6,10 +6,7 @@
   "plugins": [
     {
       "name": "agent-galaxy",
-      "source": {
-        "source": "url",
-        "url": "./plugin/agent-galaxy"
-      },
+      "source": "./plugin/agent-galaxy",
       "policy": {
         "installation": "AVAILABLE",
         "authentication": "ON_INSTALL"
