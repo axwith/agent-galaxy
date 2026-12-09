@@ -1,0 +1,20 @@
+{
+  "name": "agent-galaxy",
+  "owner": {
+    "name": "axwith",
+    "url": "https://github.com/axwith"
+  },
+  "metadata": {
+    "description": "Let AI agents read and control a real Android phone over ADB — skill, MCP server and code-mode hook."
+  },
+  "plugins": [
+    {
+      "name": "agent-galaxy",
+      "source": "./plugin/agent-galaxy",
+      "description": "Android phone control for agents: ready check, phone connection guide, code-mode workflows, app recipes, MCP server (agent-galaxy-mcp).",
+      "version": "0.4.0",
+      "category": "productivity",
+      "tags": ["android", "adb", "mcp", "phone", "automation"]
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "name": "agent-galaxy",
+  "version": "0.4.0",
+  "description": "Android phone control for agents: ready check, phone connection guide, code-mode workflows, app recipes, MCP server and a code-mode hook. Needs the agent-galaxy CLI (cargo install --git https://github.com/axwith/agent-galaxy agent-galaxy).",
+  "author": {
+    "name": "axwith",
+    "url": "https://github.com/axwith"
+  },
+  "homepage": "https://github.com/axwith/agent-galaxy",
+  "repository": "https://github.com/axwith/agent-galaxy",
+  "license": "MIT",
+  "keywords": ["android", "adb", "mcp", "phone", "automation"],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "hooks": "./hooks/codex-hooks.json",
+  "interface": {
+    "displayName": "agent-galaxy",
+    "shortDescription": "Read and control a real Android phone over ADB",
+    "longDescription": "Connect a Galaxy/Android phone over USB or wireless debugging, check it is ready (unlocked, screen on, charging), then write one code-mode script for multi-step phone tasks instead of driving it step by step.",
+    "developerName": "axwith",
+    "category": "Productivity",
+    "capabilities": ["Interactive", "Read", "Write"],
+    "defaultPrompt": ["폰 연결해줘", "폰에서 유튜브로 Claude Code 검색해줘"],
+    "websiteURL": "https://github.com/axwith/agent-galaxy"
+  }
+}

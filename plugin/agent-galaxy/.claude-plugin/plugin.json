@@ -1,0 +1,13 @@
+{
+  "name": "agent-galaxy",
+  "version": "0.4.0",
+  "description": "Android phone control for agents: ready check, phone connection guide, code-mode workflows, app recipes, MCP server and a code-mode hook. Needs the agent-galaxy CLI (cargo install --git https://github.com/axwith/agent-galaxy agent-galaxy).",
+  "author": {
+    "name": "axwith",
+    "url": "https://github.com/axwith"
+  },
+  "homepage": "https://github.com/axwith/agent-galaxy",
+  "repository": "https://github.com/axwith/agent-galaxy",
+  "license": "MIT",
+  "keywords": ["android", "adb", "mcp", "phone", "automation", "galaxy"]
+}

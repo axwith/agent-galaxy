@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "agent-galaxy": {
+      "type": "stdio",
+      "command": "agent-galaxy-mcp",
+      "args": ["--allow-control"]
+    }
+  }
+}

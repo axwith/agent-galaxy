@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "^Bash$|^shell$|^exec_command$|^mcp__.*agent-galaxy.*$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/hooks/codemode_nudge.py\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}
