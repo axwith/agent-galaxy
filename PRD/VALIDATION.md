@@ -8,10 +8,10 @@
 
 | 명령 | 기대 결과 | 마지막 실행 결과 | 실행 시각 |
 | --- | --- | --- | --- |
-| `cargo test --workspace --release` | exit 0, 출력에 `FAILED` 없음 | (아직 실행 안 함) | - |
-| `cargo build --release` | exit 0 | (아직 실행 안 함) | - |
-| `python3 PRD/run_acceptance.py` | exit 0, 출력 마지막 줄 `40/40 passed` | (아직 실행 안 함) | - |
-| `python3 /Users/chulrolee/.claude/plugins/cache/gptaku-plugins/goaljaby/0.11.0/skills/goaljaby/scripts/check_consistency.py PRD` | exit 0 | (아직 실행 안 함) | - |
+| `cargo test --workspace --release` | exit 0, 출력에 `FAILED` 없음 | exit 0, core 44·mcp 17·protocol 4·기타 2 통과, `FAILED` 0건 (HEAD 33785b5) | 2026-12-09 15:05 |
+| `cargo build --release` | exit 0 | exit 0, `Finished release` | 2026-12-09 15:05 |
+| `python3 PRD/run_acceptance.py` | exit 0, 출력 마지막 줄 `40/40 passed` | exit 0, `40/40 passed` (AC-09.1 클린 설치 41.9초 포함) | 2026-12-09 15:06 |
+| `python3 /Users/chulrolee/.claude/plugins/cache/gptaku-plugins/goaljaby/0.11.0/skills/goaljaby/scripts/check_consistency.py PRD` | exit 0 | exit 0, `OK: PRD(01_PRD.md) 40 · VALIDATION 40 · acceptance 40` | 2026-12-09 15:06 |
 
 `PRD/run_acceptance.py`는 마일스톤 1의 첫 작업으로 만든다: acceptance.json의 `check_command`를 저장소 루트에서 차례로 실행해 항목별 통과·실패와 `N/40 passed`를 출력하고, 하나라도 실패하면 exit 1. acceptance.json은 읽기만 한다.
 
