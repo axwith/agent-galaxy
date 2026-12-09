@@ -248,6 +248,17 @@ enum Commands {
         #[arg(default_value = "status")]
         action: String,
     },
+    /// Set up: `phone` (interactive debugging connection guide) | `claude` | `codex` | `antigravity` | `all` (agent harness wiring).
+    Setup {
+        #[arg(default_value = "phone")]
+        target: String,
+        /// Skip the phone connection part when setting up an agent harness.
+        #[arg(long)]
+        no_phone: bool,
+        /// Print what would be done without changing any agent configuration.
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// May an agent act on the phone now? Lock/screen/device/pause blockers with the one human action; charging/stay-awake/port/daemon warnings.
     Ready {
         /// Also check the grounding model server (locate / tap --find).
@@ -1096,6 +1107,10 @@ async fn dispatch_command(
         }
         Commands::Locate { instruction } => locate_cmd(&client, cli, instruction).await,
         Commands::Grounding { action } => grounding_cmd(cli, action).await,
+        Commands::Setup { target, no_phone, dry_run } => match target.as_str() {
+            "phone" => setup_phone_cmd(&client).await,
+            other => setup_harness_cmd(&client, other, *no_phone, *dry_run).await,
+        },
         Commands::Ready { grounding } => client.ready(cli.serial.as_deref(), *grounding).await,
         Commands::StayAwake { mode } => stay_awake_cmd(&client, cli, mode).await,
         Commands::Policy => {
@@ -1724,4 +1739,196 @@ async fn grounding_cmd(cli: &Cli, action: &str) -> CoreResult<Value> {
         }
         other => Err(CoreError::coded("INVALID_PARAMS", format!("grounding action must be serve|status|stop|models, got {other:?}"))),
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// `agent-galaxy setup phone` — interactive onboarding (check → tell the human → Enter → re-check).
+
+fn prompt_line(q: &str) -> Option<String> {
+    use std::io::Write;
+    print!("{q}");
+    let _ = std::io::stdout().flush();
+    let mut s = String::new();
+    match std::io::stdin().read_line(&mut s) {
+        Ok(0) | Err(_) => None,
+        Ok(_) => Some(s.trim().to_string()),
+    }
+}
+
+fn print_step(step: &agent_galaxy_core::setup::GuideStep, total: usize) {
+    println!("\n[{}/{}] {}", step.n, total, step.title);
+    for l in step.on_phone {
+        println!("  - {l}");
+    }
+}
+
+async fn online_serials(client: &Arc<AndroidClient>) -> Vec<String> {
+    match client.devices(false).await {
+        Ok(v) => v["devices"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter(|d| d["state"].as_str() == Some("device"))
+                    .filter_map(|d| d["serial"].as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default(),
+        Err(_) => Vec::new(),
+    }
+}
+
+/// Wait for the human: Enter re-checks, `q` gives up. Returns false on `q`/EOF.
+fn wait_enter(msg: &str) -> bool {
+    !matches!(prompt_line(&format!("  {msg} (끝났으면 Enter, 그만두려면 q): ")).as_deref(), None | Some("q") | Some("Q"))
+}
+
+async fn setup_phone_cmd(client: &Arc<AndroidClient>) -> CoreResult<Value> {
+    use agent_galaxy_core::setup::{StepCheck, final_advice, guide_for, redact_pairing, valid_host_port, valid_pairing_code};
+    use std::io::IsTerminal;
+
+    if !std::io::stdin().is_terminal() {
+        // Agents cannot answer prompts: hand the steps to the human instead.
+        return Ok(json!({
+            "ok": false, "error": "NOT_INTERACTIVE",
+            "message": "`agent-galaxy setup phone` asks questions; run it in a terminal. Steps for the human:",
+            "usb": guide_for("usb"), "wifi": guide_for("wifi"),
+        }));
+    }
+    println!("agent-galaxy 폰 연결 안내 — 화면에 나온 순서대로 폰에서 하고 Enter를 누르세요.");
+    let mut transport = String::new();
+    if let Some(s) = online_serials(client).await.first() {
+        println!("이미 연결된 폰이 있습니다: {s}");
+        transport = if s.contains(':') || s.contains("._adb-tls-connect") { "wifi".into() } else { "usb".into() };
+    }
+    if transport.is_empty() {
+        let pick = prompt_line("연결 방식: [1] USB 케이블  [2] 무선(와이파이)  (기본 2): ").unwrap_or_default();
+        transport = if pick == "1" { "usb".into() } else { "wifi".into() };
+    }
+    let steps = guide_for(&transport);
+    let total = steps.len();
+    let mut paired_code = String::new();
+    for step in &steps {
+        // Already connected: skip the connection steps, keep fixed port / stay awake / ready.
+        let connected = !online_serials(client).await.is_empty();
+        if connected && matches!(step.id, "developer_options" | "usb_debugging" | "wireless_debugging" | "pair" | "connect") {
+            continue;
+        }
+        print_step(step, total);
+        match step.check {
+            StepCheck::None => {
+                if !wait_enter("폰에서 위 단계를 마쳤나요?") {
+                    return Ok(json!({ "ok": false, "error": "SETUP_ABORTED", "at": step.id }));
+                }
+            }
+            StepCheck::DeviceOnline => loop {
+                if !online_serials(client).await.is_empty() {
+                    println!("  ✓ 폰이 보입니다.");
+                    break;
+                }
+                if !wait_enter("아직 폰이 안 보입니다. 케이블·USB 디버깅·허용 창을 확인해 주세요.") {
+                    return Ok(json!({ "ok": false, "error": "SETUP_ABORTED", "at": step.id }));
+                }
+            },
+            StepCheck::Paired => loop {
+                let Some(hp) = prompt_line("  페어링 창의 IP 주소 및 포트 (예: 192.168.0.12:37123): ") else {
+                    return Ok(json!({ "ok": false, "error": "SETUP_ABORTED", "at": step.id }));
+                };
+                if !valid_host_port(&hp) {
+                    println!("  형식이 맞지 않습니다. 숫자.숫자.숫자.숫자:포트 로 입력해 주세요.");
+                    continue;
+                }
+                let Some(code) = prompt_line("  Wi-Fi 페어링 코드 6자리: ") else {
+                    return Ok(json!({ "ok": false, "error": "SETUP_ABORTED", "at": step.id }));
+                };
+                if !valid_pairing_code(&code) {
+                    println!("  코드는 숫자 6자리입니다.");
+                    continue;
+                }
+                match client.pair_wifi(&hp, &code).await {
+                    Ok(_) => {
+                        println!("  ✓ 페어링됐습니다.");
+                        paired_code = code;
+                        break;
+                    }
+                    Err(e) => {
+                        println!("  페어링 실패: {}", redact_pairing(&e.to_string(), &code));
+                        println!("  페어링 창이 닫혔으면 다시 열어 새 코드로 시도하세요.");
+                    }
+                }
+            },
+            StepCheck::WifiConnected => {
+                // After pairing, adb usually connects by itself over mDNS within a few seconds.
+                for _ in 0..8 {
+                    if !online_serials(client).await.is_empty() {
+                        break;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(750)).await;
+                }
+                loop {
+                    if let Some(s) = online_serials(client).await.first() {
+                        println!("  ✓ 무선으로 연결됐습니다: {s}");
+                        break;
+                    }
+                    let Some(ep) = prompt_line("  무선 디버깅 화면 맨 위 IP 주소 및 포트 (q는 그만두기): ") else {
+                        return Ok(json!({ "ok": false, "error": "SETUP_ABORTED", "at": step.id }));
+                    };
+                    if ep.eq_ignore_ascii_case("q") {
+                        return Ok(json!({ "ok": false, "error": "SETUP_ABORTED", "at": step.id }));
+                    }
+                    if !valid_host_port(&ep) {
+                        println!("  형식이 맞지 않습니다.");
+                        continue;
+                    }
+                    if let Err(e) = client.connect_op("connect", Some(&ep)).await {
+                        println!("  연결 실패: {}", redact_pairing(&e.to_string(), &paired_code));
+                    }
+                }
+            }
+            StepCheck::FixedPort => match client.connect_op("keep", None).await {
+                Ok(v) => println!("  ✓ 고정 포트: {}", v["connected"].as_str().unwrap_or("?")),
+                Err(e) => println!("  고정 포트를 열지 못했습니다(건너뜀): {e}"),
+            },
+            StepCheck::StayAwake => {
+                let ans = prompt_line("  충전 중 화면 켜짐 유지를 켤까요? [Y/n]: ").unwrap_or_default();
+                if !ans.eq_ignore_ascii_case("n") {
+                    let serial = online_serials(client).await.first().cloned().unwrap_or_default();
+                    let ok = std::process::Command::new("adb")
+                        .args(["-s", &serial, "shell", "svc", "power", "stayon", "true"])
+                        .stdin(std::process::Stdio::null())
+                        .stdout(std::process::Stdio::null())
+                        .status()
+                        .map(|s| s.success())
+                        .unwrap_or(false);
+                    println!("  {}", if ok { "✓ 켰습니다." } else { "켜지 못했습니다 — 나중에 `agent-galaxy --allow-control stay-awake on`." });
+                }
+            }
+            StepCheck::Ready => loop {
+                let r = client.ready(None, false).await?;
+                if r["ready"] == true {
+                    println!("  ✓ 준비됐습니다.");
+                    let power = client.ready(None, false).await.unwrap_or_default();
+                    let charging = power["device"]["charging"].as_bool();
+                    let fixed = power["items"].as_array().map(|a| a.iter().any(|i| i["name"] == "fixed_port" && i["status"] == "ok")).unwrap_or(false);
+                    let stay = power["items"].as_array().map(|a| a.iter().any(|i| i["name"] == "stay_awake" && i["status"] == "ok")).unwrap_or(false);
+                    println!();
+                    for line in final_advice(&transport, fixed, stay, charging) {
+                        println!("- {line}");
+                    }
+                    return Ok(json!({ "ok": true, "ready": true, "transport": transport, "device": r["device"] }));
+                }
+                for b in r["blockers"].as_array().cloned().unwrap_or_default() {
+                    println!("  ✗ {}", b["human_action"].as_str().unwrap_or(""));
+                }
+                if !wait_enter("위 내용을 처리했나요?") {
+                    return Ok(json!({ "ok": false, "error": "SETUP_ABORTED", "at": "ready", "blockers": r["blockers"] }));
+                }
+            },
+        }
+    }
+    Ok(json!({ "ok": true, "transport": transport }))
+}
+
+/// Agent harness wiring (claude | codex | antigravity | all) — filled in by milestone 3.
+async fn setup_harness_cmd(_client: &Arc<AndroidClient>, target: &str, _no_phone: bool, _dry_run: bool) -> CoreResult<Value> {
+    Err(CoreError::coded("NOT_IMPLEMENTED", format!("setup {target}: harness wiring is not implemented yet")))
 }

@@ -2190,6 +2190,14 @@ impl AndroidClient {
                     CoreError::coded("ADB_NOT_FOUND", "ADB client unavailable.")
                 })?;
                 let serial = adb.resolve_serial(None).await?;
+                // Already on the fixed port: `adb tcpip` would restart adbd and drop the link for nothing.
+                if serial.ends_with(&format!(":{port}")) && AdbClient::port_listening(&serial, std::time::Duration::from_millis(800)).await {
+                    if !saved.iter().any(|x| x == &serial) {
+                        saved.insert(0, serial.clone());
+                        write_private_bytes(&saved_path, serde_json::to_string_pretty(&saved)?.as_bytes())?;
+                    }
+                    return Ok(json!({ "ok": true, "outcome": "done", "connected": serial, "already": true, "devices": saved }));
+                }
                 let ip = adb.wlan_ip(&serial).await.ok_or_else(|| {
                     CoreError::coded("NO_WIFI_IP", "The phone has no Wi-Fi IPv4 address (wlan0).")
                 })?;
@@ -2207,6 +2215,14 @@ impl AndroidClient {
                     return Err(CoreError::coded("ADB_PORT_NOT_LISTENING", format!("adbd did not open {ep}.")));
                 }
                 adb.connect_wifi(&ep).await?;
+                // adbd just restarted: wait until the new transport is `device` again before returning.
+                for _ in 0..20 {
+                    let online = adb.devices().await.map(|d| d.iter().any(|x| x.serial == ep && x.is_online())).unwrap_or(false);
+                    if online {
+                        break;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                }
                 saved.retain(|x| x != &ep);
                 saved.insert(0, ep.clone());
                 write_private_bytes(&saved_path, serde_json::to_string_pretty(&saved)?.as_bytes())?;

@@ -11,6 +11,7 @@ pub mod ready;
 pub mod runtime_paths;
 pub mod scripting;
 pub mod selector;
+pub mod setup;
 pub mod service;
 
 pub use agent_galaxy_protocol::LogcatFilter;
