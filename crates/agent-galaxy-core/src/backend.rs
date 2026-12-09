@@ -1491,6 +1491,8 @@ pub struct MockState {
     pub settings: HashMap<(String, String), String>,
     pub typed_text: String,
     pub action_log: Vec<Value>,
+    /// Simulated device round-trip for capture/tree (tests of parallel paths). Default 0.
+    pub latency_ms: u64,
 }
 
 impl Default for MockState {
@@ -1515,6 +1517,7 @@ impl Default for MockState {
             settings,
             typed_text: String::new(),
             action_log: Vec::new(),
+            latency_ms: 0,
         }
     }
 }
@@ -1714,6 +1717,9 @@ impl AndroidBackend for MockAndroidBackend {
         _timeout: Option<Duration>,
     ) -> CoreResult<ScreenCapture> {
         let st = self.state.lock().unwrap().clone();
+        if st.latency_ms > 0 {
+            tokio::time::sleep(Duration::from_millis(st.latency_ms)).await;
+        }
         if st.flag_secure {
             return Ok(ScreenCapture {
                 png_bytes: Vec::new(),
@@ -1748,6 +1754,10 @@ impl AndroidBackend for MockAndroidBackend {
         include_empty: bool,
         _timeout: Option<Duration>,
     ) -> CoreResult<AxDumpResult> {
+        let lat = self.state.lock().unwrap().latency_ms;
+        if lat > 0 {
+            tokio::time::sleep(Duration::from_millis(lat)).await;
+        }
         let st = self.state.lock().unwrap().clone();
         let mut nodes: Vec<AxNode> =
             parse_uiautomator_xml(MOCK_SETTINGS_XML, interactive_only, include_empty)?;

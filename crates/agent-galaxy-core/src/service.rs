@@ -730,6 +730,7 @@ impl AndroidClient {
 
         let target_serial = self.eff_serial(opts.serial.as_deref());
         let mut wait_stable_meta: Option<Value> = None;
+        let mut pre_ax: Option<CoreResult<agent_galaxy_protocol::AxDumpResult>> = None;
 
         let capture = if opts.wait_stable {
             let timeout =
@@ -782,6 +783,15 @@ impl AndroidClient {
                 "last_diff_ratio": last_diff,
             }));
             prev
+        } else if matches!(mode.as_str(), "auto" | "ax" | "vision") {
+            // Capture and tree read are independent device round-trips: run them together (A53 daemon observe
+            // was ~capture + tree, 2026-12-08). The tree is dropped below if the capture turns out blocked.
+            let (cap, ax) = tokio::join!(
+                self.backend.capture_screen(target_serial, !opts.prefer_png, Some(Duration::from_secs(10))),
+                self.backend.dump_ax_tree(target_serial, false, false, Some(Duration::from_secs(10)))
+            );
+            pre_ax = Some(ax);
+            cap?
         } else {
             self.backend
                 .capture_screen(
@@ -802,11 +812,11 @@ impl AndroidClient {
             let mut ax_elems = Vec::new();
             let mut ax_src = String::new();
             if need_ax {
-                match self
-                    .backend
-                    .dump_ax_tree(target_serial, false, false, Some(Duration::from_secs(10)))
-                    .await
-                {
+                let ax_res = match pre_ax.take() {
+                    Some(r) => r,
+                    None => self.backend.dump_ax_tree(target_serial, false, false, Some(Duration::from_secs(10))).await,
+                };
+                match ax_res {
                     Ok(ax) => {
                         ax_src = ax.source;
                         ax_elems = ax
@@ -2817,5 +2827,20 @@ mod tests {
             .unwrap();
         assert_eq!(typed["ok"], true);
         assert_eq!(typed["verified"], true);
+    }
+
+    #[tokio::test]
+    async fn observe_capture_tree_parallel() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mock = crate::backend::MockAndroidBackend::new();
+        mock.state.lock().unwrap().latency_ms = 300;
+        let client = AndroidClient::with_backend(Arc::new(mock), None, false, false, false, None, tmp.path().to_path_buf());
+        let opts = ObserveOptions { elements_mode: Some("ax".into()), ..Default::default() };
+        let t = Instant::now();
+        let (v, _) = client.observe(&opts).await.unwrap();
+        let ms = t.elapsed().as_millis();
+        assert!(v["element_count"].as_u64().unwrap_or(0) > 0, "{v}");
+        // capture 300 ms + tree 300 ms: sequential would take >= 600 ms
+        assert!(ms < 550, "observe took {ms} ms — capture and tree did not overlap");
     }
 }
