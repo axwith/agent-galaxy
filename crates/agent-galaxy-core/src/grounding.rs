@@ -118,7 +118,12 @@ fn endpoint() -> (String, u16, String) {
     (host, port, path)
 }
 
+/// One request at a time to the local model server: concurrent requests made the same screenshot+instruction
+/// answer differently (9 of 18 changed on the A53 bench, 2026-12-08; sequential repeats 6/6 identical).
+static LOCAL_GATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 async fn post_json(body: &Value, timeout: Duration) -> CoreResult<Value> {
+    let _turn = LOCAL_GATE.lock().await;
     let (host, port, path) = endpoint();
     let payload = serde_json::to_vec(body).map_err(|e| CoreError::coded("GROUNDING_ERROR", e.to_string()))?;
     let fut = async {
@@ -471,3 +476,71 @@ mod tests {
         assert_eq!(png_size(&png).unwrap(), (1080, 2400));
     }
 }
+
+#[cfg(test)]
+mod local_gate_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    fn tiny_png() -> Vec<u8> {
+        let img = image::RgbImage::from_pixel(100, 200, image::Rgb([10, 20, 30]));
+        let mut out = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgb8(img).write_to(&mut out, image::ImageFormat::Png).unwrap();
+        out.into_inner()
+    }
+
+    #[tokio::test]
+    async fn grounding_local_serialized() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (live, peak) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let (l2, p2) = (live.clone(), peak.clone());
+        tokio::spawn(async move {
+            loop {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let (l3, p3) = (l2.clone(), p2.clone());
+                tokio::spawn(async move {
+                    let now = l3.fetch_add(1, Ordering::SeqCst) + 1;
+                    p3.fetch_max(now, Ordering::SeqCst);
+                    let mut buf = vec![0u8; 1 << 20];
+                    let mut got = 0;
+                    // read headers + body (Content-Length)
+                    loop {
+                        let n = sock.read(&mut buf[got..]).await.unwrap_or(0);
+                        if n == 0 { break; }
+                        got += n;
+                        let t = String::from_utf8_lossy(&buf[..got]);
+                        if let Some(h) = t.find("\r\n\r\n") {
+                            let cl = t[..h].lines().find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap_or(0))).unwrap_or(0);
+                            if got >= h + 4 + cl { break; }
+                        }
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+                    let body = r#"{"choices":[{"message":{"content":"[500,250]"}}]}"#;
+                    let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                    l3.fetch_sub(1, Ordering::SeqCst);
+                });
+            }
+        });
+        // SAFETY: test-only env override, no other test reads this variable.
+        unsafe { std::env::set_var(URL_ENV, format!("http://{addr}/v1/chat/completions")); }
+        let png = tiny_png();
+        let seq = locate_with(&png, "버튼", DEFAULT_MODEL).await.unwrap();
+        let (a, b, c) = tokio::join!(
+            locate_with(&png, "버튼", DEFAULT_MODEL),
+            locate_with(&png, "버튼", DEFAULT_MODEL),
+            locate_with(&png, "버튼", DEFAULT_MODEL)
+        );
+        unsafe { std::env::remove_var(URL_ENV); }
+        for r in [a, b, c] {
+            let r = r.unwrap();
+            assert_eq!((r.x, r.y), (seq.x, seq.y));
+        }
+        assert_eq!((seq.x, seq.y), (50, 50));
+        assert_eq!(peak.load(Ordering::SeqCst), 1, "local model server saw concurrent requests");
+    }
+}
+
