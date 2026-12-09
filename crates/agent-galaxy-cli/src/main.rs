@@ -298,6 +298,9 @@ enum Commands {
         call_guard: bool,
         #[arg(long)]
         banner_guard: bool,
+        /// Return right after the tap (default: wait up to 2.5 s for the screen to change and return it).
+        #[arg(long)]
+        no_wait: bool,
         #[arg(long)]
         observe_after: bool,
         #[arg(long)]
@@ -1166,6 +1169,7 @@ async fn dispatch_command(
             call_guard,
             banner_guard,
             observe_after,
+            no_wait,
             som,
         } => {
             let mut act = AndroidAction {
@@ -1183,6 +1187,7 @@ async fn dispatch_command(
                 call_guard: *call_guard,
                 banner_guard: *banner_guard,
                 observe_after: *observe_after,
+                no_wait: *no_wait,
                 som: *som,
                 session_key: session_key.map(ToString::to_string),
                 ..Default::default()

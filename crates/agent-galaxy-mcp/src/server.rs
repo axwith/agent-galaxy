@@ -428,6 +428,7 @@ impl McpServer {
                     call_guard: p.call_guard.unwrap_or(false),
                     banner_guard: p.banner_guard.unwrap_or(false),
                     observe_after: p.observe_after.unwrap_or(false),
+                    no_wait: p.no_wait.unwrap_or(false),
                     observe_delay: p.observe_delay,
                     som: p.som.unwrap_or(false),
                     local_path: None,

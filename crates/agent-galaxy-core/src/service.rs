@@ -114,6 +114,10 @@ pub struct AndroidAction {
     pub banner_guard: bool,
     #[serde(default)]
     pub observe_after: bool,
+    /// Taps return the changed screen by default (wait up to 2.5 s for a change, then for it to settle);
+    /// `no_wait` returns right after the tap.
+    #[serde(default)]
+    pub no_wait: bool,
     pub observe_delay: Option<f64>,
     #[serde(default)]
     pub som: bool,
@@ -313,6 +317,32 @@ impl AndroidClient {
         let Ok(target) = adb.resolve_serial(self.eff_serial(serial)).await else { return json!({ "reaped": [] }) };
         let v = agent_galaxy_protocol::helper_dex::reap_orphan_helpers(adb, &target).await;
         json!({ "reaped": v.iter().map(|(p, s)| json!({ "pid": p, "socket": s })).collect::<Vec<_>>() })
+    }
+
+    /// After a tap: wait up to 2.5 s for the interactive tree to change, then up to 5 s for it to settle, and
+    /// return the new screen so the caller needs no separate `read` (iphone-cli MIT `src/actions.rs:43-45` idea).
+    async fn wait_changed_screen(&self, serial: Option<&str>, before: u64) -> Value {
+        let mut w = ChangeWatcher::new(before);
+        let start = Instant::now();
+        let mut nodes = Vec::new();
+        loop {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            let Ok(d) = self.backend.dump_ax_tree(serial, true, false, Some(Duration::from_secs(5))).await else { break };
+            let sig = screen_signature(&d.nodes);
+            nodes = d.nodes;
+            match w.feed(sig, start.elapsed()) {
+                WatchStep::Continue => continue,
+                WatchStep::Unchanged => return json!({ "changed": false, "waited_ms": start.elapsed().as_millis() as u64 }),
+                WatchStep::Settled | WatchStep::GaveUp => break,
+            }
+        }
+        let elements: Vec<Value> = nodes
+            .iter()
+            .filter(|n| !n.label.is_empty())
+            .take(60)
+            .map(|n| json!({ "label": n.label, "role": n.role, "center": n.bounds.center() }))
+            .collect();
+        json!({ "changed": w.changed, "settled": w.settled, "waited_ms": start.elapsed().as_millis() as u64, "elements": elements })
     }
 
     /// This process is a long-lived daemon or MCP server (helper session stays warm).
@@ -1327,6 +1357,13 @@ impl AndroidClient {
             return Ok(out);
         }
 
+        let watch_change = !req.no_wait && !req.observe_after && !self.policy.dry_run
+            && matches!(act_name.as_str(), "tap" | "double_tap" | "long_press");
+        let before_sig = if watch_change {
+            self.backend.dump_ax_tree(serial_opt, true, false, Some(Duration::from_secs(5))).await.ok().map(|d| screen_signature(&d.nodes))
+        } else {
+            None
+        };
         let exec_res: CoreResult<Value> = match act_name.as_str() {
             "tap" | "double_tap" | "long_press" => {
                 let (x, y) = resolved_xy.ok_or_else(|| {
@@ -1533,6 +1570,9 @@ impl AndroidClient {
                     true,
                     None,
                 );
+                if let Some(before) = before_sig {
+                    data["screen"] = self.wait_changed_screen(serial_opt, before).await;
+                }
                 if req.observe_after {
                     let delay = req.observe_delay.unwrap_or(0.5).clamp(0.0, 10.0);
                     if delay > 0.0 {
@@ -2857,3 +2897,105 @@ mod tests {
         assert!(ms < 550, "observe took {ms} ms — capture and tree did not overlap");
     }
 }
+
+/// Order-sensitive hash of what is on screen (labels + bounds of interactive nodes).
+pub fn screen_signature(nodes: &[agent_galaxy_protocol::AxNode]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for n in nodes {
+        n.label.hash(&mut h);
+        (n.bounds.x, n.bounds.y, n.bounds.width, n.bounds.height).hash(&mut h);
+    }
+    h.finish()
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum WatchStep {
+    Continue,
+    Unchanged,
+    Settled,
+    GaveUp,
+}
+
+/// Change-then-settle state machine for post-tap screens: 2.5 s to see a change, 5 s more to settle
+/// (two equal signatures in a row).
+pub struct ChangeWatcher {
+    before: u64,
+    last: Option<u64>,
+    changed_at: Option<Duration>,
+    pub changed: bool,
+    pub settled: bool,
+}
+
+impl ChangeWatcher {
+    pub fn new(before: u64) -> Self {
+        Self { before, last: None, changed_at: None, changed: false, settled: false }
+    }
+
+    pub fn feed(&mut self, sig: u64, elapsed: Duration) -> WatchStep {
+        if !self.changed {
+            if sig != self.before {
+                self.changed = true;
+                self.changed_at = Some(elapsed);
+                self.last = Some(sig);
+                return WatchStep::Continue;
+            }
+            return if elapsed >= Duration::from_millis(2500) { WatchStep::Unchanged } else { WatchStep::Continue };
+        }
+        if self.last == Some(sig) {
+            self.settled = true;
+            return WatchStep::Settled;
+        }
+        self.last = Some(sig);
+        if elapsed.saturating_sub(self.changed_at.unwrap_or_default()) >= Duration::from_secs(5) {
+            WatchStep::GaveUp
+        } else {
+            WatchStep::Continue
+        }
+    }
+}
+
+#[cfg(test)]
+mod watch_tests {
+    use super::*;
+
+    #[test]
+    fn tap_returns_changed_screen() {
+        let ms = Duration::from_millis;
+        // change at 250 ms, same twice -> settled
+        let mut w = ChangeWatcher::new(1);
+        assert_eq!(w.feed(2, ms(250)), WatchStep::Continue);
+        assert_eq!(w.feed(3, ms(500)), WatchStep::Continue);
+        assert_eq!(w.feed(3, ms(750)), WatchStep::Settled);
+        assert!(w.changed && w.settled);
+        // nothing changes for 2.5 s -> Unchanged
+        let mut u = ChangeWatcher::new(7);
+        assert_eq!(u.feed(7, ms(1000)), WatchStep::Continue);
+        assert_eq!(u.feed(7, ms(2500)), WatchStep::Unchanged);
+        // keeps changing -> gives up 5 s after the first change
+        let mut g = ChangeWatcher::new(0);
+        assert_eq!(g.feed(1, ms(300)), WatchStep::Continue);
+        let mut k = 2u64;
+        let mut t = 550u64;
+        let mut last = WatchStep::Continue;
+        while t < 6000 {
+            last = g.feed(k, ms(t));
+            if last != WatchStep::Continue { break; }
+            k += 1;
+            t += 250;
+        }
+        assert_eq!(last, WatchStep::GaveUp);
+    }
+
+    #[tokio::test]
+    async fn tap_no_wait_skips_screen() {
+        let tmp = tempfile::tempdir().unwrap();
+        let c = AndroidClient::mock(true, false, false, None, Some(tmp.path()));
+        let base = AndroidAction { action: "tap".into(), x: Some(10.0), y: Some(10.0), coord_space: Some("pixel".into()), ..Default::default() };
+        let with = c.act(&base).await.unwrap();
+        assert!(with.get("screen").is_some(), "{with}");
+        let without = c.act(&AndroidAction { no_wait: true, ..base }).await.unwrap();
+        assert!(without.get("screen").is_none(), "{without}");
+    }
+}
+

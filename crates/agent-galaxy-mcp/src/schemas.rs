@@ -195,6 +195,8 @@ pub struct ActParams {
     pub confirm_risky: Option<bool>,
     pub call_guard: Option<bool>,
     pub banner_guard: Option<bool>,
+    /// Taps return the changed screen by default; true returns right after the tap.
+    pub no_wait: Option<bool>,
     pub observe_after: Option<bool>,
     pub observe_delay: Option<f64>,
     pub som: Option<bool>,
