@@ -269,6 +269,16 @@ impl AdbBackend {
         }
         false
     }
+
+    /// Text of the focused input (None if no focused input or it is a password field).
+    async fn focused_input_text(&self, serial: &str) -> Option<String> {
+        let dump = self.dump_ax_tree(Some(serial), false, false, Some(Duration::from_secs(5))).await.ok()?;
+        let n = dump.nodes.iter().find(|n| n.focused && n.role == "input")?;
+        if n.password {
+            return None;
+        }
+        Some(if n.text.is_empty() { n.label.clone() } else { n.text.clone() })
+    }
 }
 
 #[async_trait]
@@ -939,6 +949,7 @@ impl AndroidBackend for AdbBackend {
     ) -> CoreResult<Value> {
         let target = self.resolve_serial(serial).await?;
         let method = type_method.trim().to_ascii_lowercase();
+        let mut value_before: Option<String> = None;
         // Fail closed when nothing is focused: a clipboard paste into no field still "succeeds" at the
         // key-event level, which reported ok=true while no text landed (Galaxy A53, 2026-12-07).
         // Explicit methods (pasteboard/set_text/hid) skip this for custom-drawn inputs.
@@ -953,8 +964,11 @@ impl AndroidBackend for AdbBackend {
                     .await
                 {
                     seen_tree |= !dump.nodes.is_empty();
-                    if dump.nodes.iter().any(|n| n.focused && n.role == "input") {
+                    if let Some(n) = dump.nodes.iter().find(|n| n.focused && n.role == "input") {
                         focused = true;
+                        if !n.password {
+                            value_before = Some(if n.text.is_empty() { n.label.clone() } else { n.text.clone() });
+                        }
                         break;
                     }
                 }
@@ -968,6 +982,9 @@ impl AndroidBackend for AdbBackend {
                     "No focused text field: tap the input first (or pass an explicit --method to force).",
                 ));
             }
+        }
+        if value_before.is_none() && method != "auto" && (verify || submit) {
+            value_before = self.focused_input_text(&target).await;
         }
         if clear {
             let ctrl_a = resolve_key_spec("ctrl+a")?;
@@ -1068,8 +1085,13 @@ impl AndroidBackend for AdbBackend {
             ));
         };
 
+        // Before/after value report (iphone-cli MIT `src/actions.rs:235-238` idea): an unchanged value or a
+        // failed read-back holds back Enter so a half-typed message is never sent.
+        let value_after = if verify || submit { self.focused_input_text(&target).await } else { None };
+        let (value_changed, warning) = type_report(value_before.as_deref(), value_after.as_deref(), verified);
         let mut submitted = false;
-        if submit && verified != Some(false) {
+        let submit_withheld = submit && !should_submit(submit, verified, warning.as_deref());
+        if should_submit(submit, verified, warning.as_deref()) {
             let enter = KeyStroke {
                 keycode: KEYCODE_ENTER,
                 metastate: 0,
@@ -1088,6 +1110,11 @@ impl AndroidBackend for AdbBackend {
             "submitted": submitted,
             "verified": verified,
             "clipboard_restored": clipboard_restored,
+            "value_before": value_before.as_deref().map(clip_value),
+            "value": value_after.as_deref().map(clip_value),
+            "value_changed": value_changed,
+            "warning": warning,
+            "submit_withheld": submit_withheld,
         }))
     }
 
@@ -2033,4 +2060,52 @@ impl AndroidBackend for MockAndroidBackend {
     }
 
     async fn close(&self) {}
+}
+
+/// Long field contents are cut in results (they go back to the model).
+fn clip_value(v: &str) -> String {
+    let mut out: String = v.chars().take(200).collect();
+    if v.chars().count() > 200 {
+        out.push('…');
+    }
+    out
+}
+
+/// `value_changed` (None when a side is unknown) and a warning when the field did not take the text.
+pub fn type_report(before: Option<&str>, after: Option<&str>, verified: Option<bool>) -> (Option<bool>, Option<String>) {
+    let changed = match (before, after) {
+        (Some(b), Some(a)) => Some(a != b),
+        _ => None,
+    };
+    let warning = if verified == Some(false) {
+        Some("TEXT_NOT_FOUND_IN_FIELD".to_string())
+    } else if changed == Some(false) {
+        Some("VALUE_UNCHANGED".to_string())
+    } else {
+        None
+    };
+    (changed, warning)
+}
+
+/// Press Enter only when asked and nothing looked wrong.
+pub fn should_submit(submit: bool, verified: Option<bool>, warning: Option<&str>) -> bool {
+    submit && verified != Some(false) && warning.is_none()
+}
+
+#[cfg(test)]
+mod type_report_tests {
+    use super::*;
+
+    #[test]
+    fn type_reports_value_change() {
+        assert_eq!(type_report(Some(""), Some("안녕"), Some(true)), (Some(true), None));
+        assert_eq!(type_report(Some("안녕"), Some("안녕"), None), (Some(false), Some("VALUE_UNCHANGED".into())));
+        assert_eq!(type_report(None, Some("x"), None), (None, None));
+        assert_eq!(type_report(Some(""), Some(""), Some(false)).1.as_deref(), Some("TEXT_NOT_FOUND_IN_FIELD"));
+        assert!(should_submit(true, Some(true), None));
+        assert!(!should_submit(true, None, Some("VALUE_UNCHANGED")));
+        assert!(!should_submit(true, Some(false), None));
+        assert!(!should_submit(false, Some(true), None));
+        assert_eq!(clip_value(&"가".repeat(250)).chars().count(), 201);
+    }
 }
