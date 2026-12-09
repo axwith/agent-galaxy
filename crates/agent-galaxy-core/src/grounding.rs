@@ -310,6 +310,109 @@ pub async fn locate_with(png: &[u8], instruction: &str, model: &str) -> CoreResu
     Ok(GroundPoint { x: cx.round() as i32, y: cy.round() as i32, norm: [nx, ny], raw, model, ms })
 }
 
+const CLOUD_MANY_PROMPT: &str = "You control an Android phone. For each numbered target below, where should be tapped? Answer with only a JSON array of points in the same order, like [[x,y],[x,y]], where x and y are normalized to 0-1000 of the image width and height.\n{}";
+
+/// All `[x,y]` pairs in order (batched cloud answer).
+pub fn parse_points_list(text: &str) -> Vec<(f64, f64)> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(i) = rest.find('[') {
+        let tail = &rest[i + 1..];
+        if tail.trim_start().starts_with('[') {
+            rest = tail;
+            continue;
+        }
+        let Some(j) = tail.find(']') else { break };
+        if let Some(pt) = parse_point(&format!("[{}]", &tail[..j])) {
+            out.push(pt);
+        }
+        rest = &tail[j + 1..];
+    }
+    out
+}
+
+/// Ground several targets on ONE screenshot. Cloud models get one batched question (3 targets: 95.8% / 5.94 s
+/// batched vs 87.5% / 27.79 s one by one, A53 offline set 2026-12-08); the local model is asked one at a time.
+pub async fn locate_many_with(png: &[u8], instructions: &[String], model: &str) -> CoreResult<Vec<GroundPoint>> {
+    let model = resolve_model(model);
+    if !is_cloud(&model) || instructions.len() < 2 {
+        let mut out = Vec::new();
+        for ins in instructions {
+            out.push(locate_with(png, ins, &model).await?);
+        }
+        return Ok(out);
+    }
+    let (w, h) = png_size(png)?;
+    let numbered: String = instructions.iter().enumerate().map(|(i, s)| format!("{}. {s}\n", i + 1)).collect();
+    let body = json!({
+        "model": model,
+        "max_tokens": 2000,
+        "messages": [{"role": "user", "content": [
+            {"type": "image_url", "image_url": {"url": format!("data:image/jpeg;base64,{}", small_jpeg_b64(png)?)}},
+            {"type": "text", "text": CLOUD_MANY_PROMPT.replace("{}", &numbered)}
+        ]}],
+        "provider": {"allow_fallbacks": false}
+    });
+    let t = Instant::now();
+    let resp = post_cloud(&body, Duration::from_secs(90)).await?;
+    let ms = t.elapsed().as_millis();
+    let raw = resp["choices"][0]["message"]["content"].as_str().unwrap_or_default().to_string();
+    let pts = parse_points_list(&raw);
+    if pts.len() != instructions.len() {
+        return Err(CoreError::coded("NOT_FOUND", format!("{model} returned {} points for {} targets (raw: {raw:?})", pts.len(), instructions.len())));
+    }
+    Ok(pts
+        .into_iter()
+        .map(|(nx, ny)| GroundPoint {
+            x: (nx.clamp(0.0, 1000.0) / 1000.0 * w as f64).round() as i32,
+            y: (ny.clamp(0.0, 1000.0) / 1000.0 * h as f64).round() as i32,
+            norm: [nx, ny],
+            raw: raw.clone(),
+            model: model.clone(),
+            ms,
+        })
+        .collect())
+}
+
+/// One capture + one AX read, then every target grounded on that same screen; each result carries `element`.
+pub async fn locate_many_on_device(
+    client: &crate::service::AndroidClient,
+    serial: Option<&str>,
+    runtime_dir: &std::path::Path,
+    instructions: &[String],
+) -> CoreResult<Value> {
+    let shot = runtime_dir.join("locate-last.png");
+    let (obs, _) = client
+        .observe(&crate::service::ObserveOptions {
+            serial: serial.map(ToString::to_string),
+            output_path: Some(shot.display().to_string()),
+            elements_mode: Some("none".into()),
+            prefer_png: true,
+            ..Default::default()
+        })
+        .await?;
+    let path = obs["image_path"].as_str().map(std::path::PathBuf::from).unwrap_or(shot);
+    let png = std::fs::read(&path)
+        .map_err(|e| CoreError::coded("GROUNDING_ERROR", format!("read {}: {e}", path.display())))?;
+    let model = current_model();
+    let (pts, ax) = tokio::join!(
+        locate_many_with(&png, instructions, &model),
+        client.read(serial, false, false, false, false, None)
+    );
+    let pts = pts?;
+    let ax = ax.ok();
+    let results: Vec<Value> = instructions
+        .iter()
+        .zip(pts.iter())
+        .map(|(ins, pt)| {
+            json!({ "instruction": ins, "x": pt.x, "y": pt.y, "norm": pt.norm, "ms": pt.ms,
+                    "element": ax.as_ref().and_then(|a| element_at(a, pt.x, pt.y)) })
+        })
+        .collect();
+    Ok(json!({ "ok": true, "outcome": "done", "model": pts.first().map(|p| p.model.clone()),
+               "results": results, "image_path": path.display().to_string() }))
+}
+
 /// Capture the screen, ground `instruction`, and attach the smallest labeled AX element at the point.
 pub async fn locate_on_device(
     client: &crate::service::AndroidClient,
@@ -484,6 +587,8 @@ mod local_gate_tests {
     use std::sync::Arc;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+    static ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
     fn tiny_png() -> Vec<u8> {
         let img = image::RgbImage::from_pixel(100, 200, image::Rgb([10, 20, 30]));
         let mut out = std::io::Cursor::new(Vec::new());
@@ -525,7 +630,7 @@ mod local_gate_tests {
                 });
             }
         });
-        // SAFETY: test-only env override, no other test reads this variable.
+        let _g = ENV_LOCK.lock().await;
         unsafe { std::env::set_var(URL_ENV, format!("http://{addr}/v1/chat/completions")); }
         let png = tiny_png();
         let seq = locate_with(&png, "버튼", DEFAULT_MODEL).await.unwrap();
@@ -541,6 +646,52 @@ mod local_gate_tests {
         }
         assert_eq!((seq.x, seq.y), (50, 50));
         assert_eq!(peak.load(Ordering::SeqCst), 1, "local model server saw concurrent requests");
+    }
+
+    #[tokio::test]
+    async fn sdk_locate_many() {
+        assert_eq!(parse_points_list("[[100,200],[300,400]]"), vec![(100.0, 200.0), (300.0, 400.0)]);
+        assert_eq!(parse_points_list("1. [10, 20]\n2. [30,40]"), vec![(10.0, 20.0), (30.0, 40.0)]);
+        assert!(parse_points_list("no points").is_empty());
+        // local model: one question per target, same screenshot
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let hits = Arc::new(AtomicUsize::new(0));
+        let h2 = hits.clone();
+        tokio::spawn(async move {
+            loop {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let h3 = h2.clone();
+                tokio::spawn(async move {
+                    let mut buf = vec![0u8; 1 << 20];
+                    let mut got = 0;
+                    loop {
+                        let n = sock.read(&mut buf[got..]).await.unwrap_or(0);
+                        if n == 0 { break; }
+                        got += n;
+                        let t = String::from_utf8_lossy(&buf[..got]);
+                        if let Some(h) = t.find("\r\n\r\n") {
+                            let cl = t[..h].lines().find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap_or(0))).unwrap_or(0);
+                            if got >= h + 4 + cl { break; }
+                        }
+                    }
+                    let k = h3.fetch_add(1, Ordering::SeqCst);
+                    let body = format!(r#"{{"choices":[{{"message":{{"content":"[{},500]"}}}}]}}"#, 100 + 100 * k);
+                    let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                });
+            }
+        });
+        let png = tiny_png();
+        let ins: Vec<String> = ["검색", "설정", "뒤로"].iter().map(|s| s.to_string()).collect();
+        // URL_ENV is process-global; take the gate so the other local-server test cannot interleave.
+        let _g = ENV_LOCK.lock().await;
+        unsafe { std::env::set_var(URL_ENV, format!("http://{addr}/v1/chat/completions")); }
+        let pts = locate_many_with(&png, &ins, DEFAULT_MODEL).await.unwrap();
+        unsafe { std::env::remove_var(URL_ENV); }
+        assert_eq!(pts.len(), 3);
+        assert_eq!(hits.load(Ordering::SeqCst), 3);
+        assert_eq!(pts.iter().map(|p| p.x).collect::<Vec<_>>(), vec![10, 20, 30]);
     }
 }
 

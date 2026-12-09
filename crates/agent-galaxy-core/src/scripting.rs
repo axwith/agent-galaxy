@@ -303,6 +303,15 @@ fn run_script_blocking(
                     let rt = client_cb.runtime_dir().to_path_buf();
                     handle_cb.block_on(crate::grounding::locate_on_device(&client_cb, None, &rt, &instr))
                 }
+                "locate_many" => {
+                    let list: Vec<String> = parsed
+                        .get("instructions")
+                        .and_then(Value::as_array)
+                        .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+                        .unwrap_or_default();
+                    let rt = client_cb.runtime_dir().to_path_buf();
+                    handle_cb.block_on(crate::grounding::locate_many_on_device(&client_cb, None, &rt, &list))
+                }
                 "tap_find" => {
                     let instr = parsed.get("instruction").and_then(Value::as_str).unwrap_or_default().to_string();
                     let rt = client_cb.runtime_dir().to_path_buf();
@@ -373,6 +382,8 @@ fn run_script_blocking(
             find(selector) { return __unwrap(__host_call("find", JSON.stringify({ selector }))); },
             // UI-Venus grounding: { x, y, element, ms }. tapFind() also runs the risky-label gate.
             locate(instruction) { return __unwrap(__host_call("locate", JSON.stringify({ instruction }))); },
+            // Several targets on ONE screenshot: { results: [{ instruction, x, y, element }] } (cloud: one batched question).
+            locateMany(instructions) { return __unwrap(__host_call("locate_many", JSON.stringify({ instructions: instructions || [] }))); },
             tapFind(instruction, opts) { return __unwrap(__host_call("tap_find", JSON.stringify(Object.assign({ instruction }, opts || {})))); },
             screenshot(path) { return __unwrap(__host_call("observe", JSON.stringify({ elements_mode: "none", output_path: path, prefer_png: true }))); },
             openUri(uri) { return this.act({ action: "launch_app", uri }); },
