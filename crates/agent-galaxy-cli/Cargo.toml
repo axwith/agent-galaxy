@@ -12,7 +12,7 @@
 [package]
 edition = "2024"
 name = "agent-galaxy"
-version = "0.3.0"
+version = "0.4.0"
 authors = ["minpeter"]
 build = false
 autolib = false
@@ -48,19 +48,19 @@ path = "src/bin/agent-galaxy-mcp.rs"
 
 [dependencies.agent-galaxy-core]
 path = "../agent-galaxy-core"
-version = "0.3.0"
+version = "0.4.0"
 
 [dependencies.agent-galaxy-mcp]
 path = "../agent-galaxy-mcp"
-version = "0.3.0"
+version = "0.4.0"
 
 [dependencies.agent-galaxy-protocol]
 path = "../agent-galaxy-protocol"
-version = "0.3.0"
+version = "0.4.0"
 
 [dependencies.agent-galaxy-vision]
 path = "../agent-galaxy-vision"
-version = "0.3.0"
+version = "0.4.0"
 
 [dependencies.anyhow]
 version = "1"
