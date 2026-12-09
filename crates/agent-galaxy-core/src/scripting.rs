@@ -64,37 +64,116 @@ android.tap({ selector: args.label, observe_after: !!args.observe_after });
     ]
 }
 
-/// List built-in and user-saved scripts from `~/.config/agent-galaxy/scripts/*.js`.
-pub fn list_scripts() -> Vec<SavedScript> {
-    let mut all = builtin_scripts();
-    if let Some(cfg) = dirs::config_dir() {
-        let dir = cfg.join("agent-galaxy").join("scripts");
-        if let Ok(rd) = std::fs::read_dir(&dir) {
-            for entry in rd.flatten() {
-                let p = entry.path();
-                if p.extension().and_then(|s| s.to_str()) == Some("js") {
-                    if let (Some(stem), Ok(source)) = (
-                        p.file_stem().and_then(|s| s.to_str()),
-                        std::fs::read_to_string(&p),
-                    ) {
-                        all.push(SavedScript {
-                            name: stem.to_string(),
-                            description: format!("User script ({})", p.display()),
-                            source,
-                            builtin: false,
-                        });
-                    }
-                }
+/// Workflow vault: `$AGENT_GALAXY_WORKFLOWS_DIR` or `~/.config/agent-galaxy/workflows` (all platforms).
+pub const WORKFLOWS_DIR_ENV: &str = "AGENT_GALAXY_WORKFLOWS_DIR";
+
+pub fn workflows_dir() -> std::path::PathBuf {
+    if let Ok(d) = std::env::var(WORKFLOWS_DIR_ENV) {
+        if !d.trim().is_empty() {
+            return std::path::PathBuf::from(d);
+        }
+    }
+    dirs::home_dir().unwrap_or_default().join(".config").join("agent-galaxy").join("workflows")
+}
+
+/// Pre-vault location (`dirs::config_dir()/agent-galaxy/scripts`, i.e. `~/Library/Application Support/…` on macOS). Read-only compat.
+pub fn legacy_scripts_dir() -> Option<std::path::PathBuf> {
+    dirs::config_dir().map(|c| c.join("agent-galaxy").join("scripts"))
+}
+
+/// Description from the first comment line (`// …`, `/* … */`, optional `@description`), like iphone-cli
+/// (MIT, `src/script.rs:48-56`); falls back to the file path.
+pub fn first_line_description(source: &str, path: &std::path::Path) -> String {
+    let first = source.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
+    let body = first
+        .strip_prefix("//")
+        .or_else(|| first.strip_prefix("/*").map(|r| r.trim_end_matches("*/")))
+        .map(|t| t.trim().trim_start_matches("@description").trim().to_string())
+        .filter(|t| !t.is_empty());
+    body.unwrap_or_else(|| format!("User script ({})", path.display()))
+}
+
+fn scripts_in(dir: &std::path::Path) -> Vec<SavedScript> {
+    let mut out = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(dir) {
+        let mut paths: Vec<_> = rd.flatten().map(|e| e.path()).filter(|p| p.extension().and_then(|s| s.to_str()) == Some("js")).collect();
+        paths.sort();
+        for p in paths {
+            if let (Some(stem), Ok(source)) = (p.file_stem().and_then(|s| s.to_str()), std::fs::read_to_string(&p)) {
+                out.push(SavedScript {
+                    name: stem.to_string(),
+                    description: first_line_description(&source, &p),
+                    source,
+                    builtin: false,
+                });
             }
+        }
+    }
+    out
+}
+
+/// User scripts first (vault, then legacy), then built-ins not shadowed by a user script of the same name —
+/// so `--name device-info` runs the user's file (iphone-cli does the same, `src/script.rs:57-79`).
+pub fn list_scripts_in(dirs_in_order: &[std::path::PathBuf]) -> Vec<SavedScript> {
+    let mut all: Vec<SavedScript> = Vec::new();
+    for d in dirs_in_order {
+        for s in scripts_in(d) {
+            if !all.iter().any(|x| x.name.eq_ignore_ascii_case(&s.name)) {
+                all.push(s);
+            }
+        }
+    }
+    for b in builtin_scripts() {
+        if !all.iter().any(|x| x.name.eq_ignore_ascii_case(&b.name)) {
+            all.push(b);
         }
     }
     all
 }
 
-pub fn find_script(name: &str) -> Option<SavedScript> {
-    list_scripts()
+fn default_dirs() -> Vec<std::path::PathBuf> {
+    let mut v = vec![workflows_dir()];
+    if let Some(l) = legacy_scripts_dir() {
+        v.push(l);
+    }
+    v
+}
+
+/// List user (vault + legacy) and built-in scripts.
+pub fn list_scripts() -> Vec<SavedScript> {
+    list_scripts_in(&default_dirs())
+}
+
+pub fn find_script_in(dirs_in_order: &[std::path::PathBuf], name: &str) -> Option<SavedScript> {
+    list_scripts_in(dirs_in_order)
         .into_iter()
         .find(|s| s.name.eq_ignore_ascii_case(name.trim()))
+}
+
+pub fn find_script(name: &str) -> Option<SavedScript> {
+    find_script_in(&default_dirs(), name)
+}
+
+/// Read a workflow file for `script --file`.
+pub fn load_script_file(path: &std::path::Path) -> CoreResult<String> {
+    std::fs::read_to_string(path)
+        .map_err(|e| CoreError::coded("SCRIPT_NOT_FOUND", format!("Cannot read {}: {e}", path.display())))
+}
+
+/// Save `source` as `<dir>/<name>.js` (name: letters, digits, `-`, `_`).
+pub fn save_script_in(dir: &std::path::Path, name: &str, source: &str) -> CoreResult<std::path::PathBuf> {
+    let n = name.trim();
+    if n.is_empty() || !n.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err(CoreError::coded("INVALID_PARAMS", format!("workflow name must be letters, digits, - or _ (got {name:?})")));
+    }
+    std::fs::create_dir_all(dir)?;
+    let path = dir.join(format!("{n}.js"));
+    std::fs::write(&path, source)?;
+    Ok(path)
+}
+
+pub fn save_script(name: &str, source: &str) -> CoreResult<std::path::PathBuf> {
+    save_script_in(&workflows_dir(), name, source)
 }
 
 #[derive(Debug, Clone, Default)]
@@ -425,5 +504,70 @@ mod tests {
         .await;
         let msg = format!("{:?}", thrown);
         assert!(msg.contains("NOT_READY") && msg.contains("PAUSED"), "{msg}");
+    }
+
+    fn opts() -> ScriptRunOptions {
+        ScriptRunOptions { args: Map::new(), timeout_s: Some(10.0), memory_mb: Some(32), session_key: None }
+    }
+
+    #[tokio::test]
+    async fn script_file_equals_code() {
+        let tmp = tempfile::tempdir().unwrap();
+        let code = "const st = android.status(); ({ serial: st.serial, n: 1 + 2 });";
+        let f = tmp.path().join("wf.js");
+        std::fs::write(&f, code).unwrap();
+        let client = Arc::new(AndroidClient::mock(true, false, false, None, Some(tmp.path())));
+        let a = run_script(client.clone(), code.to_string(), opts()).await.unwrap();
+        let b = run_script(client, load_script_file(&f).unwrap(), opts()).await.unwrap();
+        assert!(a.ok && b.ok);
+        assert_eq!(a.value, b.value);
+        assert!(load_script_file(&tmp.path().join("missing.js")).is_err());
+    }
+
+    #[tokio::test]
+    async fn script_save_list_run() {
+        let tmp = tempfile::tempdir().unwrap();
+        let vault = tmp.path().join("workflows");
+        let path = save_script_in(&vault, "x-search", "// X 검색\n({ saved: true });").unwrap();
+        assert!(path.ends_with("workflows/x-search.js"));
+        assert!(save_script_in(&vault, "../evil", "1").is_err());
+        let listed = list_scripts_in(&[vault.clone()]);
+        let me = listed.iter().find(|s| s.name == "x-search").unwrap();
+        assert!(!me.builtin);
+        let src = find_script_in(&[vault], "x-search").unwrap().source;
+        let client = Arc::new(AndroidClient::mock(true, false, false, None, Some(tmp.path())));
+        let r = run_script(client, src, opts()).await.unwrap();
+        assert_eq!(r.value["saved"], true);
+    }
+
+    #[test]
+    fn workflows_legacy_dir_compat() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (vault, legacy) = (tmp.path().join("v"), tmp.path().join("legacy"));
+        save_script_in(&legacy, "old-one", "1").unwrap();
+        save_script_in(&vault, "new-one", "2").unwrap();
+        let names: Vec<_> = list_scripts_in(&[vault, legacy]).into_iter().map(|s| s.name).collect();
+        assert!(names.contains(&"old-one".to_string()) && names.contains(&"new-one".to_string()));
+        assert!(workflows_dir().ends_with(".config/agent-galaxy/workflows") || std::env::var(WORKFLOWS_DIR_ENV).is_ok());
+    }
+
+    #[test]
+    fn script_user_overrides_builtin() {
+        let tmp = tempfile::tempdir().unwrap();
+        save_script_in(tmp.path(), "device-info", "({ mine: true });").unwrap();
+        let s = find_script_in(&[tmp.path().to_path_buf()], "device-info").unwrap();
+        assert!(!s.builtin && s.source.contains("mine"));
+        let all = list_scripts_in(&[tmp.path().to_path_buf()]);
+        assert_eq!(all.iter().filter(|s| s.name == "device-info").count(), 1);
+        // without a user file the built-in is still there
+        assert!(find_script_in(&[], "device-info").unwrap().builtin);
+    }
+
+    #[test]
+    fn script_first_line_description() {
+        let p = std::path::Path::new("/x/y.js");
+        assert_eq!(first_line_description("// 유튜브 검색 → 재생\nconst a=1;", p), "유튜브 검색 → 재생");
+        assert_eq!(first_line_description("\n/* @description X 수집 */\n1", p), "X 수집");
+        assert_eq!(first_line_description("const a = 1;", p), "User script (/x/y.js)");
     }
 }

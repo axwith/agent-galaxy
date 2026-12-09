@@ -38,7 +38,7 @@ pub use runtime_paths::{
     write_private_bytes,
 };
 pub use scripting::{
-    SavedScript, ScriptRunOptions, ScriptRunResult, builtin_scripts, find_script, list_scripts,
+    SavedScript, ScriptRunOptions, ScriptRunResult, builtin_scripts, find_script, list_scripts, load_script_file, save_script, workflows_dir,
     run_script,
 };
 pub use selector::SelectorQuery;

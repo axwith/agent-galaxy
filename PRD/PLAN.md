@@ -25,10 +25,10 @@ agent-galaxy를 설치한 사람이 Claude Code·Codex·Antigravity에서 "폰�
 - [x] M1-T1: 완료 기준 명령을 한 번에 돌리는 `PRD/run_acceptance.py`를 만든다
 - [x] M1-T2: 폰 연결 상태를 한 번에 보는 `ready` 명령과 스크립트용 `android.ready()`를 만든다
 - [x] M1-T3: 개발자 옵션부터 무선 페어링까지 하나씩 묻는 `setup phone`을 만든다
-- [ ] M1-T4: `script --file`·`--save`를 추가하고 저장 위치를 `~/.config/agent-galaxy/workflows`로 맞춘다
+- [x] M1-T4: `script --file`·`--save`를 추가하고 저장 위치를 `~/.config/agent-galaxy/workflows`로 맞춘다
 - [ ] M1-T5: 결과에 확인 여부가 없으면 경고를 붙이고 예제 스크립트 3개를 그 틀로 고친다
 - [ ] M1-T6: 마일스톤 1 검증을 돌려 결과를 VALIDATION.md 표에 적고 커밋한다
-- [ ] M1-T7: 같은 이름이면 사용자 스크립트가 먼저 실행되고 첫 줄 주석이 설명이 되게 한다
+- [x] M1-T7: 같은 이름이면 사용자 스크립트가 먼저 실행되고 첫 줄 주석이 설명이 되게 한다
 - [ ] M1-T8: 점검 항목마다 필수 여부·상태·사람 할 일을 붙인다
 - [ ] M1-T9: 글자 입력 결과에 입력 전후 값과 경고를 담고 경고 때는 Enter를 막는다
 - [ ] M1-T10: 추가 작업 검증을 돌려 결과를 VALIDATION.md 표에 적고 커밋한다

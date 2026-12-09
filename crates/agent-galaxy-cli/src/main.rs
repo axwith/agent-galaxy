@@ -492,6 +492,12 @@ enum Commands {
     Script {
         #[arg(long)]
         code: Option<String>,
+        /// Run a workflow file (e.g. workflows/youtube-search.js).
+        #[arg(long)]
+        file: Option<PathBuf>,
+        /// Save the --code/--file source into the vault (~/.config/agent-galaxy/workflows/<NAME>.js) instead of running it.
+        #[arg(long)]
+        save: Option<String>,
         #[arg(long)]
         name: Option<String>,
         #[arg(long)]
@@ -1542,6 +1548,8 @@ async fn dispatch_command(
         }
         Commands::Script {
             code,
+            file,
+            save,
             name,
             list,
             show,
@@ -1557,8 +1565,20 @@ async fn dispatch_command(
                 })?;
                 return Ok(json!({ "ok": true, "script": s }));
             }
+            if let Some(save_name) = save {
+                let src = match (code, file) {
+                    (Some(c), _) => c.clone(),
+                    (None, Some(f)) => agent_galaxy_core::load_script_file(f)?,
+                    _ => return Err(CoreError::coded("INVALID_PARAMS", "--save needs --code or --file.")),
+                };
+                let path = agent_galaxy_core::save_script(save_name, &src)?;
+                return Ok(json!({ "ok": true, "saved": save_name, "path": path.display().to_string(),
+                    "hint": format!("run it with `agent-galaxy --allow-control script --name {save_name}`") }));
+            }
             let src = if let Some(c) = code {
                 c.clone()
+            } else if let Some(f) = file {
+                agent_galaxy_core::load_script_file(f)?
             } else if let Some(n) = name {
                 find_script(n)
                     .ok_or_else(|| {
@@ -1568,7 +1588,7 @@ async fn dispatch_command(
             } else {
                 return Err(CoreError::coded(
                     "INVALID_PARAMS",
-                    "script requires --code <js>, --name <name>, --list, or --show <name>.",
+                    "script requires --code <js>, --file <path>, --name <name>, --list, or --show <name>.",
                 ));
             };
             let parsed_args: Map<String, Value> = match args {

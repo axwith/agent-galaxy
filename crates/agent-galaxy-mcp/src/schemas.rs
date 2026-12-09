@@ -304,8 +304,12 @@ pub const CODE_MODE_INSTRUCTIONS: &str = "agent-galaxy controls a real Android p
 pub struct ScriptParams {
     /// Inline QuickJS automation script (`android.*` / `phone.*` global SDK).
     pub code: Option<String>,
-    /// Named built-in or user saved script to run.
+    /// Named built-in or user saved script to run (vault ~/.config/agent-galaxy/workflows wins over built-ins).
     pub name: Option<String>,
+    /// Path to a workflow .js file to run.
+    pub file: Option<String>,
+    /// Save `code` (or `file`) into the vault under this name instead of running it.
+    pub save: Option<String>,
     /// List available scripts only.
     pub list_only: Option<bool>,
     /// Show source of a named script.

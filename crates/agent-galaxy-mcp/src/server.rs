@@ -624,8 +624,19 @@ impl McpServer {
                     })?;
                     return Ok((json!({ "ok": true, "script": s }), None));
                 }
+                if let Some(ref save_name) = p.save {
+                    let src = match (&p.code, &p.file) {
+                        (Some(c), _) => c.clone(),
+                        (None, Some(f)) => agent_galaxy_core::load_script_file(std::path::Path::new(f))?,
+                        _ => return Err(CoreError::coded("INVALID_PARAMS", "`save` needs `code` or `file`.")),
+                    };
+                    let path = agent_galaxy_core::save_script(save_name, &src)?;
+                    return Ok((json!({ "ok": true, "saved": save_name, "path": path.display().to_string() }), None));
+                }
                 let src = if let Some(code) = p.code {
                     code
+                } else if let Some(ref f) = p.file {
+                    agent_galaxy_core::load_script_file(std::path::Path::new(f))?
                 } else if let Some(ref name) = p.name {
                     find_script(name)
                         .ok_or_else(|| {
@@ -638,7 +649,7 @@ impl McpServer {
                 } else {
                     return Err(CoreError::coded(
                         "INVALID_PARAMS",
-                        "script requires `code` or `name`.",
+                        "script requires `code`, `file` or `name`.",
                     ));
                 };
                 let res = run_script(
