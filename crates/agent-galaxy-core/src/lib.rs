@@ -7,6 +7,7 @@ pub mod grounding;
 pub mod idempotency;
 pub mod ipc;
 pub mod policy;
+pub mod ready;
 pub mod runtime_paths;
 pub mod scripting;
 pub mod selector;

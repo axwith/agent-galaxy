@@ -106,6 +106,13 @@ pub struct ReadParams {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+pub struct ReadyParams {
+    /// Also check the grounding model server (needed for locate / tapFind).
+    pub grounding: Option<bool>,
+    pub serial: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 pub struct LocateParams {
     /// What to find, in plain words ("설정 검색 버튼", "blue OK button").
     pub instruction: String,
@@ -378,6 +385,7 @@ pub fn build_tool_definitions_for_profile(
         t("doctor", "Run host prerequisites and optional Android device readiness diagnostics (including UIAUTOMATION_CONFLICT detection).".into(), schema_of::<DoctorParams>(profile)),
         t("read", "Read normalized Android Accessibility tree (embedded MIT helper DEX -> uiautomator fallback; passwords redacted).".into(), schema_of::<ReadParams>(profile)),
         t("find", "Find Android Accessibility elements matching a cross-platform selector DSL query.".into(), schema_of::<FindParams>(profile)),
+        t("ready", "Call first: may the agent act on the phone now? Returns ready, blockers[{code, human_action}] (LOCKED, SCREEN_OFF, NO_DEVICE, PAUSED, GROUNDING_DOWN) and warnings (NOT_CHARGING, STAY_AWAKE_OFF, PORT_NOT_FIXED). If not ready, tell the human the one human_action and stop.".into(), schema_of::<ReadyParams>(profile)),
         t("locate", "Read-only: locate a described element on the current screen with the local UI-Venus model (no OCR). Returns pixel x,y and the AX element there. Needs `agent-galaxy grounding serve`.".into(), schema_of::<LocateParams>(profile)),
         t("logcat", "Start, cursor-read, inspect, or stop the resident Android logcat ring buffer.".into(), schema_of::<LogcatParams>(profile)),
         t("record", "Record the Android screen to an owner-only 0600 MP4 file (start, stop, status).".into(), schema_of::<RecordParams>(profile)),

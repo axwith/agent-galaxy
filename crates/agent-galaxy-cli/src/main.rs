@@ -248,6 +248,12 @@ enum Commands {
         #[arg(default_value = "status")]
         action: String,
     },
+    /// May an agent act on the phone now? Lock/screen/device/pause blockers with the one human action; charging/stay-awake/port/daemon warnings.
+    Ready {
+        /// Also check the grounding model server (locate / tap --find).
+        #[arg(long)]
+        grounding: bool,
+    },
     /// Keep the screen on while charging: on | off | status (writes a global setting with --allow-control).
     StayAwake {
         #[arg(default_value = "status")]
@@ -699,6 +705,7 @@ async fn run_cli(cli: Cli) -> i32 {
             }
             "start" => {
                 let client = build_client(&cli, &rt_dir);
+                client.mark_resident();
                 let disp: Arc<dyn RpcDispatcher> = client.clone();
                 if let Err(err) = serve_ipc(ep.clone(), disp).await {
                     Err(err)
@@ -1089,6 +1096,7 @@ async fn dispatch_command(
         }
         Commands::Locate { instruction } => locate_cmd(&client, cli, instruction).await,
         Commands::Grounding { action } => grounding_cmd(cli, action).await,
+        Commands::Ready { grounding } => client.ready(cli.serial.as_deref(), *grounding).await,
         Commands::StayAwake { mode } => stay_awake_cmd(&client, cli, mode).await,
         Commands::Policy => {
             use agent_galaxy_core::policy::{DEFAULT_BLOCKED_URI_SCHEMES, RISKY_LABEL_KEYWORDS};

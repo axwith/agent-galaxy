@@ -186,6 +186,10 @@ fn run_script_blocking(
                     Ok(Value::Bool(true))
                 }
                 "status" => handle_cb.block_on(client_cb.status(None, sk_cb.as_deref())),
+                "ready" => {
+                    let g = parsed.get("grounding").and_then(Value::as_bool).unwrap_or(false);
+                    handle_cb.block_on(client_cb.ready(None, g))
+                }
                 "observe" => {
                     let mut o: ObserveOptions = serde_json::from_value(parsed).unwrap_or_default();
                     o.include_image = false;
@@ -265,6 +269,13 @@ fn run_script_blocking(
         }
         const __sdk = {
             status() { return __unwrap(__host_call("status", "{}")); },
+            // Readiness: { ready, blockers[{code,human_action}], warnings, items }. {throw:true} raises on blockers.
+            ready(opts) {
+                const o = opts || {};
+                const r = __unwrap(__host_call("ready", JSON.stringify({ grounding: !!o.grounding })));
+                if (o.throw && !r.ready) { throw new Error("NOT_READY: " + r.blockers.map(b => b.code + " — " + b.human_action).join("; ")); }
+                return r;
+            },
             observe(opts) { return __unwrap(__host_call("observe", JSON.stringify(opts || {}))); },
             read(opts) { return __unwrap(__host_call("read", JSON.stringify(opts || {}))); },
             find(selector) { return __unwrap(__host_call("find", JSON.stringify({ selector }))); },
@@ -379,5 +390,40 @@ mod tests {
         assert_eq!(res.logs, vec!["checking android status"]);
         assert_eq!(res.value["found_count"], 1);
         assert_eq!(res.value["tap_ok"], true);
+    }
+
+    #[tokio::test]
+    async fn sdk_ready() {
+        let tmp = tempfile::tempdir().unwrap();
+        let client = Arc::new(AndroidClient::mock(true, false, false, None, Some(tmp.path())));
+        let ok = run_script(
+            client.clone(),
+            "const r = android.ready(); ({ ready: r.ready, n: r.items.length, blockers: r.blockers.length });".to_string(),
+            ScriptRunOptions { args: Map::new(), timeout_s: Some(10.0), memory_mb: Some(32), session_key: None },
+        )
+        .await
+        .unwrap();
+        assert!(ok.ok, "{:?}", ok);
+        assert_eq!(ok.value["ready"], true);
+        assert!(ok.value["n"].as_u64().unwrap() >= 7);
+
+        client.pause(Some("test".into()));
+        let plain = run_script(
+            client.clone(),
+            "const r = android.ready(); ({ ready: r.ready, code: r.blockers[0].code });".to_string(),
+            ScriptRunOptions { args: Map::new(), timeout_s: Some(10.0), memory_mb: Some(32), session_key: None },
+        )
+        .await
+        .unwrap();
+        assert_eq!(plain.value["ready"], false);
+        assert_eq!(plain.value["code"], "PAUSED");
+        let thrown = run_script(
+            client,
+            "android.ready({ throw: true }); 'unreachable';".to_string(),
+            ScriptRunOptions { args: Map::new(), timeout_s: Some(10.0), memory_mb: Some(32), session_key: None },
+        )
+        .await;
+        let msg = format!("{:?}", thrown);
+        assert!(msg.contains("NOT_READY") && msg.contains("PAUSED"), "{msg}");
     }
 }

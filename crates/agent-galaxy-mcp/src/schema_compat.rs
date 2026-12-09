@@ -400,7 +400,7 @@ mod tests {
             SchemaProfile::OpenApi,
         ] {
             let catalog = build_tool_definitions_for_profile("android_", true, profile);
-            assert_eq!(catalog.len(), 26);
+            assert_eq!(catalog.len(), 27);
             assert!(!catalog.iter().any(|t| t.name.ends_with("resume")));
             let violations = validate_catalog(&catalog, profile);
             assert!(

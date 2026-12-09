@@ -18,7 +18,7 @@ use uuid::Uuid;
 use crate::schema_compat::{SchemaProfile, validate_catalog};
 use crate::schemas::{
     ActParams, AppsParams, AxParams, BatchParams, ConnectParams, ControlLockParams, DevicesParams,
-    DiagnoseParams, DndParams, DoctorParams, EmptySessionParams, FindParams, LocateParams, LogcatParams,
+    DiagnoseParams, DndParams, DoctorParams, EmptySessionParams, FindParams, LocateParams, ReadyParams, LogcatParams,
     McpToolDefinition, ObserveParams, PauseParams, PullParams, PushParams, ReadParams,
     RecordParams, ScriptParams, WaitAuthParams, WaitParams, WaitReadyParams,
     build_tool_definitions_for_profile, filter_tools,
@@ -43,6 +43,7 @@ impl McpServer {
         tool_filter: Option<&[String]>,
         schema_profile: SchemaProfile,
     ) -> Self {
+        client.mark_resident();
         let prefix_str = prefix.into();
         let control_enabled = client.policy().allow_control;
         let defs = filter_tools(
@@ -351,6 +352,10 @@ impl McpServer {
                     restrict_output_to_runtime: true,
                 };
                 self.client.observe(&opts).await
+            }
+            "ready" => {
+                let p: ReadyParams = serde_json::from_value(args)?;
+                Ok((self.client.ready(p.serial.as_deref(), p.grounding.unwrap_or(false)).await?, None))
             }
             "locate" => {
                 let p: LocateParams = serde_json::from_value(args)?;
@@ -913,7 +918,7 @@ mod tests {
             Some(tmp.path()),
         ));
         let srv = McpServer::new(client, "android_", None, SchemaProfile::Gemini);
-        assert_eq!(srv.tools().len(), 26);
+        assert_eq!(srv.tools().len(), 27);
 
         let act_res = srv
             .call_tool("android_act", json!({ "action": "home" }))

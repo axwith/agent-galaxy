@@ -219,6 +219,7 @@ pub struct AndroidClient {
     /// session is reused: the helper DEX accepts one connection per process, so a fresh CLI process otherwise
     /// pays ~1-2 s to push/spawn it again.
     remote: Mutex<Option<PathBuf>>,
+    resident: std::sync::atomic::AtomicBool,
 }
 
 impl AndroidClient {
@@ -297,12 +298,56 @@ impl AndroidClient {
             last_obs: Mutex::new(None),
             prior_zen: Mutex::new(HashMap::new()),
             remote: Mutex::new(None),
+            resident: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
     /// Forward status/read/find/observe/act to a running daemon at `endpoint` (CLI only; never set in the daemon).
     pub fn set_remote(&self, endpoint: Option<PathBuf>) {
         *self.remote.lock().unwrap() = endpoint;
+    }
+
+    /// This process is a long-lived daemon or MCP server (helper session stays warm).
+    pub fn mark_resident(&self) {
+        self.resident.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// One-call readiness report: may an agent act now, and if not, what must a human do.
+    pub async fn ready(&self, serial: Option<&str>, check_grounding: bool) -> CoreResult<Value> {
+        let mut inp = crate::ready::ReadyInputs {
+            paused: self.policy.is_paused(),
+            pause_reason: self.policy.pause_reason(),
+            resident: self.resident.load(std::sync::atomic::Ordering::Relaxed) || self.remote_ep().is_some(),
+            ..Default::default()
+        };
+        let eff = self.eff_serial(serial);
+        let grounding = async {
+            if !check_grounding {
+                return None;
+            }
+            let model = crate::grounding::current_model();
+            if crate::grounding::is_cloud(&model) {
+                return Some(true);
+            }
+            let url = std::env::var(crate::grounding::URL_ENV).unwrap_or_else(|_| crate::grounding::DEFAULT_URL.to_string());
+            let hostport = url.trim_start_matches("http://").split('/').next().unwrap_or("127.0.0.1:8391").to_string();
+            Some(AdbClient::port_listening(&hostport, Duration::from_millis(800)).await)
+        };
+        let (st, pw, gr) = tokio::join!(self.backend.get_status(eff), self.backend.power_state(eff), grounding);
+        inp.grounding_up = gr;
+        match st {
+            Ok(st) => {
+                inp.fixed_port = st.serial.ends_with(":5555") || std::fs::read_to_string(self.runtime_dir.join("wifi_devices.json"))
+                    .map(|s| s.contains(&format!("\"{}\"", st.serial)) && !st.serial.contains("._adb-tls-connect")).unwrap_or(false);
+                inp.transport = Some(if st.serial.contains(':') || st.serial.contains("._adb-tls-connect") { "wifi".into() } else { "usb".into() });
+                inp.serial = Some(st.serial.clone());
+                inp.locked = st.locked;
+                inp.biometric_prompt = st.biometric_prompt;
+                inp.power = pw.unwrap_or_default();
+            }
+            Err(e) => inp.device_error = Some(e.to_string()),
+        }
+        Ok(crate::ready::evaluate(&inp))
     }
 
     fn remote_ep(&self) -> Option<PathBuf> {

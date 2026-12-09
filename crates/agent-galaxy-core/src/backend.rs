@@ -57,6 +57,10 @@ pub trait AndroidBackend: Send + Sync {
         false
     }
     async fn get_flag_secure_state(&self, serial: Option<&str>) -> CoreResult<FlagSecureState>;
+    /// Battery/screen/stay-awake facts for `ready`. Default (mock): all unknown.
+    async fn power_state(&self, _serial: Option<&str>) -> CoreResult<crate::ready::PowerState> {
+        Ok(crate::ready::PowerState::default())
+    }
     async fn get_status(&self, serial: Option<&str>) -> CoreResult<DeviceStatus>;
     async fn list_apps(
         &self,
@@ -269,6 +273,23 @@ impl AdbBackend {
 
 #[async_trait]
 impl AndroidBackend for AdbBackend {
+    async fn power_state(&self, serial: Option<&str>) -> CoreResult<crate::ready::PowerState> {
+        let target = self.resolve_serial(serial).await?;
+        let (bat, pow, stay) = tokio::join!(
+            self.shell_optional(&target, &["dumpsys", "battery"], 5),
+            self.shell_optional(&target, &["dumpsys", "power"], 5),
+            self.shell_optional(&target, &["settings", "get", "global", "stay_on_while_plugged_in"], 4),
+        );
+        let (charging, battery_level) = crate::ready::parse_battery(&bat);
+        let stay = stay.trim();
+        Ok(crate::ready::PowerState {
+            charging,
+            battery_level,
+            screen_on: crate::ready::parse_wakefulness(&pow),
+            stay_awake: if stay.is_empty() || stay == "null" { None } else { Some(stay != "0") },
+        })
+    }
+
     fn backend_name(&self) -> &'static str {
         "adb"
     }
