@@ -877,10 +877,10 @@ async fn run_cli(cli: Cli) -> i32 {
     }
 
     let client = build_client(&cli, &rt_dir);
-    // Reuse a running daemon's warm helper session for device reads/acts (`agent-galaxy daemon start`).
+    // Reuse (or start) a daemon so the helper session stays warm across CLI calls.
     if !cli.no_daemon && !cli.mock {
         let ep = default_ipc_endpoint(Some(&rt_dir));
-        if daemon_is_alive(&ep).await {
+        if let Some(ep) = ensure_daemon(&cli, &ep).await {
             client.set_remote(Some(ep));
         }
     }
@@ -1955,4 +1955,67 @@ async fn setup_phone_cmd(client: &Arc<AndroidClient>) -> CoreResult<Value> {
 /// Agent harness wiring (claude | codex | antigravity | all) — filled in by milestone 3.
 async fn setup_harness_cmd(_client: &Arc<AndroidClient>, target: &str, _no_phone: bool, _dry_run: bool) -> CoreResult<Value> {
     Err(CoreError::coded("NOT_IMPLEMENTED", format!("setup {target}: harness wiring is not implemented yet")))
+}
+
+/// Short name of the subcommand, for the daemon autostart policy.
+fn command_key(c: &Commands) -> &'static str {
+    match c {
+        Commands::Daemon { .. } => "daemon",
+        Commands::Mcp { .. } => "mcp",
+        Commands::Setup { .. } => "setup",
+        Commands::Schema { .. } => "schema",
+        Commands::PairWifi { .. } => "pair-wifi",
+        Commands::Connect { .. } => "connect",
+        Commands::Grounding { .. } => "grounding",
+        Commands::Policy => "policy",
+        Commands::Audit { .. } => "audit",
+        Commands::Pause { .. } => "pause",
+        Commands::Resume => "resume",
+        _ => "device",
+    }
+}
+
+/// Use the running daemon if it is this build (and can act when we need to act); replace a stale one;
+/// start one for device commands (iphone-cli MIT `src/client.rs:114-120`, `src/daemon.rs:38-53` ideas).
+async fn ensure_daemon(cli: &Cli, ep: &Path) -> Option<PathBuf> {
+    let mine = agent_galaxy_core::build_stamp();
+    match agent_galaxy_core::daemon_state(ep, &mine).await {
+        agent_galaxy_core::DaemonState::Same => {
+            let ctl = call_ipc(ep, "ping", json!({})).await.ok().and_then(|v| v["control_enabled"].as_bool()).unwrap_or(false);
+            if !cli.allow_control || ctl {
+                return Some(ep.to_path_buf());
+            }
+            eprintln!("agent-galaxy: running daemon is read-only; restarting it with --allow-control");
+            let _ = call_ipc(ep, "daemon_stop", json!({})).await;
+        }
+        agent_galaxy_core::DaemonState::Stale(_) => {
+            eprintln!("agent-galaxy: running daemon is from an older build; restarting it");
+            let _ = call_ipc(ep, "daemon_stop", json!({})).await;
+        }
+        agent_galaxy_core::DaemonState::Absent => {}
+    }
+    let env_flag = std::env::var("AGENT_GALAXY_AUTO_DAEMON").ok();
+    if !agent_galaxy_core::should_autostart_daemon(command_key(&cli.command), cli.no_daemon, cli.mock, env_flag.as_deref()) {
+        return None;
+    }
+    let exe = std::env::current_exe().ok()?;
+    let mut cmd = std::process::Command::new(exe);
+    if cli.allow_control {
+        cmd.arg("--allow-control");
+    }
+    if let Some(ref rt) = cli.runtime_dir {
+        cmd.arg("--runtime-dir").arg(rt);
+    }
+    cmd.args(["daemon", "start"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    cmd.spawn().ok()?;
+    for _ in 0..40 {
+        if daemon_is_alive(ep).await {
+            return Some(ep.to_path_buf());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    None
 }

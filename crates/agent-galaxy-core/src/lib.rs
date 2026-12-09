@@ -26,8 +26,8 @@ pub use error::{
     Outcome,
 };
 pub use ipc::{
-    RpcDispatcher, RpcRequest, RpcResponse, SOCKET_ENV_VAR, call_ipc, daemon_is_alive,
-    default_ipc_endpoint, serve_ipc,
+    DaemonState, RpcDispatcher, RpcRequest, RpcResponse, SOCKET_ENV_VAR, build_stamp, call_ipc, daemon_is_alive,
+    daemon_state, default_ipc_endpoint, serve_ipc, should_autostart_daemon,
 };
 pub use policy::{
     CONTROL_ENV_VAR, ControlPolicy, DEFAULT_BLOCKED_PACKAGE_PREFIXES, DEFAULT_BLOCKED_URI_SCHEMES,

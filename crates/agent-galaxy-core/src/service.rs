@@ -2360,6 +2360,11 @@ impl AndroidClient {
 
 #[async_trait::async_trait]
 impl RpcDispatcher for AndroidClient {
+    async fn holds_daemon(&self) -> bool {
+        self.recorder.status().await.get("recording").and_then(Value::as_bool).unwrap_or(false)
+            || self.keep_awake.is_active()
+    }
+
     async fn dispatch(&self, method: &str, params: Value) -> CoreResult<Value> {
         let m = method.trim().to_ascii_lowercase();
         let sk = params.get("session_key").and_then(Value::as_str);
