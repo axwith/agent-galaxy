@@ -25,7 +25,7 @@ python3 /Users/chulrolee/agent-galaxy/PRD/verify_witness.py --repo /Users/chulro
 ## 준비
 
 - `cargo build --release`
-- `mkdir -p "$HOME/.cargo/bin" && cp target/release/agent-galaxy "$HOME/.cargo/bin/"`
+- `mkdir -p "$HOME/.cargo/bin" && cp target/release/agent-galaxy target/release/agent-galaxy-mcp "$HOME/.cargo/bin/"`
 
 ## API 스모크
 
