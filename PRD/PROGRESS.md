@@ -53,6 +53,7 @@ agent-galaxy를 설치한 사람이 Claude Code·Codex·Antigravity에서 폰 �
 | M3-T4 | 6a90e72·df2578d | harness_tests 3개, AC-01.2(설치 후)·01.3 |
 | M3-T5 | 20751e4 | 이 맥 setup all 적용, AC-01.1·01.4·07.3·07.4·09.2 5/5 |
 | M3-T6 | (이 커밋) | cargo test 전체 통과, AC-01·04·07·11.8 11/11 |
+| M1-T6 | (다음 커밋) | 14:36 잠금 해제 후 마일스톤 1 검증: cargo test 전체 ok, AC 16/16, ready:true(충전 중), youtube-search verified:true 12.67초. 쇼츠는 액티비티가 안 바뀌고 버튼 라벨이 트리에 없어 첫 실행이 verified:false(거짓 실패) → 재생 위치 라벨("N초 중 N")을 증거로 추가 |
 
 ## 마지막 검증 결과
 
@@ -70,6 +71,8 @@ agent-galaxy ready                → ready:false, LOCKED·SCREEN_OFF, NOT_CHARG
 
 | 시도 | 변경 | 결과 | 배운 점 |
 | --- | --- | --- | --- |
+| youtube-search 실기기 1회차 | 없음 | verified:false, 실제 화면은 쇼츠 재생 중 | 쇼츠는 같은 HomeActivity 안에서 열리고 구독·공유 라벨이 트리에 안 나옴 → 재생 위치 라벨로 판정 |
+| phone_bench control 1회차 | 없음 | `adb: more than one device` | 같은 폰이 고정 포트와 mDNS 두 경로로 잡힘 → ANDROID_SERIAL 지정 |
 
 ## 결정 기록
 

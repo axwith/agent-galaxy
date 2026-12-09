@@ -33,8 +33,9 @@ const before = android.status().foreground || {};
 const tap = android.tapFind(args.pick || "광고가 아닌 첫 번째 영상의 썸네일 이미지");
 mark("open_video", { x: tap.grounding && tap.grounding.x, y: tap.grounding && tap.grounding.y });
 
-// 재생 화면 확인: 일반 영상은 구독·좋아요 버튼이 트리에 나오고, 쇼츠는 트리가 비어도 액티비티가 바뀐다
-const PLAYER = /구독|좋아요|공유|Subscribe|Like|Share|리믹스|Remix/;
+// 재생 화면 확인: 일반 영상은 구독·좋아요 버튼이 트리에 나온다. 쇼츠는 액티비티가 그대로이고 버튼 라벨이
+// 트리에 안 나올 수 있어(A53 2026-12-09 실측) 재생 위치 라벨("1분 23초 중 0분 44초")도 증거로 받는다
+const PLAYER = /구독|좋아요|공유|Subscribe|Like|Share|리믹스|Remix|\d+초 중 \d+|\d+:\d+ of \d+/;
 let after = {}, labels = [];
 for (let i = 0; i < 15; i++) {
   android.sleep(400);
