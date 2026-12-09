@@ -1,12 +1,12 @@
-// 유튜브 주제 검색 → (필터) → 결과 스크롤 → 영상 열기 → 재생 확인. 중간 확인 없이 한 번에 돈다.
-// args: { query: "Claude Code", period: "week"|"today"|"month"|"", scrolls: 1, pick: "설명", shot: "/tmp/yt.png" }
+// 유튜브 주제 검색(기간 필터) → 결과 스크롤 → 영상 열기 → 재생 화면 확인
+// @args { query: "Claude Code", period: "week"|"today"|"month"|"", scrolls: 1, pick: "설명", shot: "/path.png"|false }
+// @success 영상 화면으로 바뀜(액티비티 변경 또는 플레이어 버튼) — evidence.activity_before/after, evidence.player_labels
 const t0 = Date.now();
 const steps = [];
 const mark = (name, extra) => steps.push(Object.assign({ step: name, s: +((Date.now() - t0) / 1000).toFixed(2) }, extra || {}));
 
-const st = android.status();
-if (st.locked) throw new Error("LOCKED: 폰 잠금을 먼저 풀어 주세요");
-mark("status");
+android.ready({ throw: true });
+mark("ready");
 
 const query = args.query || "Claude Code";
 const sp = { today: "EgIIAg%253D%253D", week: "EgIIAw%253D%253D", month: "EgIIBA%253D%253D" }[args.period || "week"] || "";
@@ -27,19 +27,24 @@ mark("results_ready", { ready });
 for (let i = 0; i < (args.scrolls ?? 1); i++) { android.swipe("up"); android.sleep(600); }
 mark("scrolled");
 
-if (args.shot !== false) android.screenshot(args.shot || "/tmp/yt-results.png");
-mark("screenshot");
+if (args.shot) { android.screenshot(args.shot); mark("screenshot"); }
 
+const before = android.status().foreground || {};
 const tap = android.tapFind(args.pick || "광고가 아닌 첫 번째 영상의 썸네일 이미지");
 mark("open_video", { x: tap.grounding && tap.grounding.x, y: tap.grounding && tap.grounding.y });
 
-// 재생 화면 확인: 플레이어가 뜨면 '구독'·'좋아요' 같은 버튼이 트리에 나온다
-let playing = false;
-for (let i = 0; i < 15 && !playing; i++) {
+// 재생 화면 확인: 일반 영상은 구독·좋아요 버튼이 트리에 나오고, 쇼츠는 트리가 비어도 액티비티가 바뀐다
+const PLAYER = /구독|좋아요|공유|Subscribe|Like|Share|리믹스|Remix/;
+let after = {}, labels = [];
+for (let i = 0; i < 15; i++) {
   android.sleep(400);
-  const r = android.read({ app_only: true });
-  playing = (r.elements || []).some(e => /구독|좋아요|공유|Subscribe/.test(e.label || ""));
+  after = android.status().foreground || {};
+  labels = (android.read({ app_only: true }).elements || []).map(e => e.label || "").filter(l => PLAYER.test(l)).slice(0, 5);
+  if (labels.length || (after.primary_activity && after.primary_activity !== before.primary_activity)) break;
 }
-mark("player_ready", { playing });
+const verified = after.primary_package === "com.google.android.youtube" &&
+  (labels.length > 0 || (!!after.primary_activity && after.primary_activity !== before.primary_activity));
+mark("player_check", { verified });
 
-({ ok: playing, total_s: +((Date.now() - t0) / 1000).toFixed(2), steps });
+({ ok: true, verified, evidence: { activity_before: before.primary_activity, activity_after: after.primary_activity, player_labels: labels },
+   total_s: +((Date.now() - t0) / 1000).toFixed(2), steps });

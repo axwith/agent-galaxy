@@ -190,6 +190,19 @@ pub struct ScriptRunResult {
     pub value: Value,
     pub logs: Vec<String>,
     pub elapsed_ms: u64,
+    /// `UNVERIFIED_RESULT` when the workflow's result object has no `verified` field — the agent must not
+    /// report success without checking the success signal itself.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
+}
+
+/// Workflows should return `{ ok, verified, evidence, steps }`; flag results that never said whether they checked.
+pub fn result_warnings(value: &Value) -> Vec<String> {
+    match value {
+        Value::Object(m) if m.contains_key("verified") => Vec::new(),
+        Value::Object(_) => vec!["UNVERIFIED_RESULT".into()],
+        _ => Vec::new(),
+    }
 }
 
 #[cfg(feature = "scripting")]
@@ -408,11 +421,13 @@ fn run_script_blocking(
 
     let value = eval_result?;
     let collected_logs = logs.lock().unwrap().clone();
+    let warnings = result_warnings(&value);
     Ok(ScriptRunResult {
         ok: true,
         value,
         logs: collected_logs,
         elapsed_ms: started.elapsed().as_millis() as u64,
+        warnings,
     })
 }
 
@@ -569,5 +584,18 @@ mod tests {
         assert_eq!(first_line_description("// 유튜브 검색 → 재생\nconst a=1;", p), "유튜브 검색 → 재생");
         assert_eq!(first_line_description("\n/* @description X 수집 */\n1", p), "X 수집");
         assert_eq!(first_line_description("const a = 1;", p), "User script (/x/y.js)");
+    }
+
+    #[tokio::test]
+    async fn unverified_result_warning() {
+        let tmp = tempfile::tempdir().unwrap();
+        let client = Arc::new(AndroidClient::mock(true, false, false, None, Some(tmp.path())));
+        let un = run_script(client.clone(), "({ ok: true, n: 1 });".into(), opts()).await.unwrap();
+        assert_eq!(un.warnings, vec!["UNVERIFIED_RESULT".to_string()]);
+        let json = serde_json::to_value(&un).unwrap();
+        assert_eq!(json["warnings"][0], "UNVERIFIED_RESULT");
+        let ver = run_script(client, "({ ok: true, verified: false, evidence: {} });".into(), opts()).await.unwrap();
+        assert!(ver.warnings.is_empty());
+        assert!(serde_json::to_value(&ver).unwrap().get("warnings").is_none());
     }
 }
