@@ -1,0 +1,32 @@
+{
+ "model": {
+  "act_s": 5.316,
+  "wait_s": 0.708,
+  "total_s": 6.194
+ },
+ "select": {
+  "act_s": 4.257,
+  "wait_s": 0.703,
+  "total_s": 5.004
+ },
+ "model_nowait": {
+  "act_s": 2.483,
+  "wait_s": 1.053,
+  "total_s": 3.526
+ },
+ "select_nowait": {
+  "act_s": 1.4,
+  "wait_s": 0.965,
+  "total_s": 2.365
+ },
+ "intent": {
+  "act_s": 0.139,
+  "wait_s": 0.933,
+  "total_s": 1.087
+ },
+ "input": {
+  "act_s": 0.141,
+  "wait_s": 0.946,
+  "total_s": 1.156
+ }
+}

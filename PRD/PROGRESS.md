@@ -53,7 +53,8 @@ agent-galaxy를 설치한 사람이 Claude Code·Codex·Antigravity에서 폰 �
 | M3-T4 | 6a90e72·df2578d | harness_tests 3개, AC-01.2(설치 후)·01.3 |
 | M3-T5 | 20751e4 | 이 맥 setup all 적용, AC-01.1·01.4·07.3·07.4·09.2 5/5 |
 | M3-T6 | (이 커밋) | cargo test 전체 통과, AC-01·04·07·11.8 11/11 |
-| M1-T6 | (다음 커밋) | 14:36 잠금 해제 후 마일스톤 1 검증: cargo test 전체 ok, AC 16/16, ready:true(충전 중), youtube-search verified:true 12.67초. 쇼츠는 액티비티가 안 바뀌고 버튼 라벨이 트리에 없어 첫 실행이 verified:false(거짓 실패) → 재생 위치 라벨("N초 중 N")을 증거로 추가 |
+| M2-T6 | (다음 커밋) | phone_bench control 5 → docs/bench-speed/control.json, AC-10·11.3·11.4·11.7 9/9, 스크립트 탭 대기 끔 후 youtube-search 9.81초(이전 12.67초) |
+| M1-T6 | 306f34e | 14:36 잠금 해제 후 마일스톤 1 검증: cargo test 전체 ok, AC 16/16, ready:true(충전 중), youtube-search verified:true 12.67초. 쇼츠는 액티비티가 안 바뀌고 버튼 라벨이 트리에 없어 첫 실행이 verified:false(거짓 실패) → 재생 위치 라벨("N초 중 N")을 증거로 추가 |
 
 ## 마지막 검증 결과
 
@@ -72,6 +73,8 @@ agent-galaxy ready                → ready:false, LOCKED·SCREEN_OFF, NOT_CHARG
 | 시도 | 변경 | 결과 | 배운 점 |
 | --- | --- | --- | --- |
 | youtube-search 실기기 1회차 | 없음 | verified:false, 실제 화면은 쇼츠 재생 중 | 쇼츠는 같은 HomeActivity 안에서 열리고 구독·공유 라벨이 트리에 안 나옴 → 재생 위치 라벨로 판정 |
+| phone_bench control 2회차 | ANDROID_SERIAL 지정 | `wait --text 디스플레이` 10초 초과 | 설정 첫 화면에 공유 카드가 생겨 "디스플레이"가 아래로 밀림 → 시작 때 scroll --until |
+| phone_bench control 3회차 | 위 둘 | 통과. 단 선택자 탭 5.0초 | 0.4.0 탭 뒤 화면 대기가 탭마다 약 2.6초 → `--no-wait` 경로 추가로 분리 측정, 스크립트 SDK는 대기 기본 끔(script_tap_skips_change_wait) |
 | phone_bench control 1회차 | 없음 | `adb: more than one device` | 같은 폰이 고정 포트와 mDNS 두 경로로 잡힘 → ANDROID_SERIAL 지정 |
 
 ## 결정 기록

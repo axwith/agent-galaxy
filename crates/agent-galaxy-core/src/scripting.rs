@@ -324,6 +324,7 @@ fn run_script_blocking(
                             coord_space: Some("pixel".into()),
                             label: Some(crate::grounding::gate_label(&instr, &loc)),
                             confirm_risky: parsed.get("confirm_risky").and_then(Value::as_bool).unwrap_or(false),
+                            no_wait: parsed.get("no_wait").and_then(Value::as_bool).unwrap_or(true),
                             session_key: sk_cb.clone(),
                             ..Default::default()
                         };
@@ -335,6 +336,12 @@ fn run_script_blocking(
                     })
                 }
                 "act" => {
+                    // Scripts poll for their own next screen, so the post-tap change wait (~2.5 s per tap on
+                    // an A53, 2026-12-09) is pure overhead here; a script can still ask with `no_wait: false`.
+                    let mut parsed = parsed;
+                    if let Value::Object(m) = &mut parsed {
+                        m.entry("no_wait").or_insert(Value::Bool(true));
+                    }
                     let mut act: AndroidAction = match serde_json::from_value(parsed) {
                         Ok(a) => a,
                         Err(e) => return serde_json::json!({ "__err": e.to_string() }).to_string(),
@@ -608,5 +615,18 @@ mod tests {
         let ver = run_script(client, "({ ok: true, verified: false, evidence: {} });".into(), opts()).await.unwrap();
         assert!(ver.warnings.is_empty());
         assert!(serde_json::to_value(&ver).unwrap().get("warnings").is_none());
+    }
+
+    #[tokio::test]
+    async fn script_tap_skips_change_wait() {
+        let tmp = tempfile::tempdir().unwrap();
+        let client = Arc::new(AndroidClient::mock(true, false, false, None, Some(tmp.path())));
+        let code = "const a = android.tap({ x: 10, y: 10, coord_space: 'pixel' }); android.sleep(80); \
+                    const b = android.tap({ x: 10, y: 10, coord_space: 'pixel', no_wait: false }); \
+                    ({ a: 'screen' in a, b: 'screen' in b });";
+        let r = run_script(client, code.into(), opts()).await.unwrap();
+        assert!(r.ok, "{:?}", r);
+        assert_eq!(r.value["a"], false, "script taps skip the change wait by default");
+        assert_eq!(r.value["b"], true, "no_wait:false still returns the changed screen");
     }
 }
