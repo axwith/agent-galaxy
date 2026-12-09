@@ -75,6 +75,7 @@ agent-galaxy ready                → ready:false, LOCKED·SCREEN_OFF, NOT_CHARG
 | 시도 | 변경 | 결과 | 배운 점 |
 | --- | --- | --- | --- |
 | youtube-search 실기기 1회차 | 없음 | verified:false, 실제 화면은 쇼츠 재생 중 | 쇼츠는 같은 HomeActivity 안에서 열리고 구독·공유 라벨이 트리에 안 나옴 → 재생 위치 라벨로 판정 |
+| 증인 1회차 (1cc8922) | 없음 | REJECT: critical 3 — AC-01.2(격리 HOME에 ~/.cargo/bin/agent-galaxy 없음), AC-11.4·CI rust-tests(daemon_autostart_and_idle_exit, ipc.rs:395 elapsed<300ms) | 증인 TMPDIR(…/goaljaby-witness-*/home/tmp)에서 소켓 경로 104바이트 → macOS 한도 초과로 bind 즉시 실패. 길이 84 TMPDIR로 재현·d.sock(101바이트)은 통과. 가설 기각: 유휴 환경변수 덮어쓰기·스레드별 설정 미적용(경로만 줄이면 같은 코드로 통과). 수정: 소켓 시험은 /tmp 아래 짧은 임시 폴더 + 서버 Ok 확인. 실제 데몬 소켓은 약 60바이트라 해당 없음. AC-01.2는 VERIFY 준비에 빌드 결과를 격리 HOME의 ~/.cargo/bin에 복사(기준의 전제 재현, seed는 setup 없어 여전히 실패) |
 | phone_bench control 2회차 | ANDROID_SERIAL 지정 | `wait --text 디스플레이` 10초 초과 | 설정 첫 화면에 공유 카드가 생겨 "디스플레이"가 아래로 밀림 → 시작 때 scroll --until |
 | phone_bench control 3회차 | 위 둘 | 통과. 단 선택자 탭 5.0초 | 0.4.0 탭 뒤 화면 대기가 탭마다 약 2.6초 → `--no-wait` 경로 추가로 분리 측정, 스크립트 SDK는 대기 기본 끔(script_tap_skips_change_wait) |
 | phone_bench control 1회차 | 없음 | `adb: more than one device` | 같은 폰이 고정 포트와 mDNS 두 경로로 잡힘 → ANDROID_SERIAL 지정 |

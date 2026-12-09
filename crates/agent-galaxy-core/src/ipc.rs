@@ -362,9 +362,16 @@ mod daemon_tests {
         }
     }
 
+    /// Unix socket paths are capped at 104 bytes on macOS; a long $TMPDIR (e.g. an isolated witness HOME) makes
+    /// bind fail, so the socket tests use a short base directory.
+    fn short_tmp() -> tempfile::TempDir {
+        let base = if cfg!(unix) { std::path::PathBuf::from("/tmp") } else { std::env::temp_dir() };
+        tempfile::Builder::new().prefix("ag").tempdir_in(base).unwrap()
+    }
+
     #[tokio::test(flavor = "current_thread")]
     async fn daemon_build_stamp_mismatch() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = short_tmp();
         let ep = tmp.path().join("d.sock");
         let ep2 = ep.clone();
         let srv = tokio::spawn(async move { serve_ipc(ep2, Arc::new(Echo)).await });
@@ -386,12 +393,13 @@ mod daemon_tests {
     async fn daemon_autostart_and_idle_exit() {
         // idle exit: with a 300 ms limit and no requests the server returns on its own
         set_idle_limit_for_thread(Some(std::time::Duration::from_millis(300)));
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = short_tmp();
         let ep = tmp.path().join("idle.sock");
         let t = std::time::Instant::now();
         let r = tokio::time::timeout(std::time::Duration::from_secs(3), serve_ipc(ep.clone(), Arc::new(Echo))).await;
         set_idle_limit_for_thread(None);
         assert!(r.is_ok(), "daemon did not exit when idle");
+        assert!(r.as_ref().unwrap().is_ok(), "server failed instead of idling: {r:?}");
         assert!(t.elapsed() >= std::time::Duration::from_millis(300));
         assert!(!ep.exists(), "socket removed on idle exit");
         // autostart policy

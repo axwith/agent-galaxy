@@ -1,0 +1,526 @@
+{
+  "verdict": "REJECT",
+  "started_at": "2026-12-09T06:06:48Z",
+  "ended_at": "2026-12-09T06:09:34Z",
+  "clone_sha": "1cc8922c0b0adf4e300433920a0d5e37c9e4b051",
+  "seed_sha": "3738e876315f6cacb848447206858a5987873d12",
+  "checks": [
+    {
+      "id": "AC-01.1",
+      "cmd": "agent-galaxy setup claude --no-phone | python3 -c \"import json,sys;d=json.load(sys.stdin);s=d['steps'];assert any('plugin' in x['name'] for x in s) and all(x['ok'] for x in s if 'plugin' in x['name']),s\"",
+      "exit": 0,
+      "status": "pass",
+      "evidence": ""
+    },
+    {
+      "id": "AC-01.2",
+      "cmd": "env PATH=/usr/bin:/bin:/usr/sbin:/sbin $HOME/.cargo/bin/agent-galaxy setup claude --no-phone --dry-run | grep -q 'cargo/bin'",
+      "exit": 1,
+      "status": "fail",
+      "evidence": "env: /var/folders/tk/z_dr2xq57bd3f6pg3l46d4700000gn/T/goaljaby-witness-xncioqh0/home/.cargo/bin/agent-galaxy: No such file or directory\n"
+    },
+    {
+      "id": "AC-01.3",
+      "cmd": "cargo test --workspace --release setup_phone_skip -- --nocapture",
+      "exit": 0,
+      "status": "pass",
+      "evidence": "ain.rs (target/release/build/agent-galaxy/6cd405fdfbb2294d/out/agent_galaxy-6cd405fdfbb2294d)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/agent-galaxy-mcp.rs (target/release/build/agent-galaxy/f3fc2a0ab3d2c6c0/out/agent_galaxy_mcp-f3fc2a0ab3d2c6c0)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-core/814e723cf940320d/out/agent_galaxy_core-814e723cf940320d)\n\nrunning 1 test\ntest setup::harness_tests::setup_phone_skip ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 43 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-mcp/f2c59434e63bca26/out/agent_galaxy_mcp-f2c59434e63bca26)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-protocol/ac5d12bbb8f436aa/out/agent_galaxy_protocol-ac5d12bbb8f436aa)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-vision/0e1a08aef98eeafe/out/agent_galaxy_vision-0e1a08aef98eeafe)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s\n\n"
+    },
+    {
+      "id": "AC-01.4",
+      "cmd": "agent-galaxy setup all --no-phone | python3 -c \"import json,sys;d=json.load(sys.stdin);h={x['harness'] for x in d['harnesses']};assert {'claude','codex','antigravity'}<=h,h\"",
+      "exit": 0,
+      "status": "pass",
+      "evidence": ""
+    },
+    {
+      "id": "AC-02.1",
+      "cmd": "cargo test --workspace --release setup_phone_guide_steps -- --nocapture",
+      "exit": 0,
+      "status": "pass",
+      "evidence": "main.rs (target/release/build/agent-galaxy/6cd405fdfbb2294d/out/agent_galaxy-6cd405fdfbb2294d)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/agent-galaxy-mcp.rs (target/release/build/agent-galaxy/f3fc2a0ab3d2c6c0/out/agent_galaxy_mcp-f3fc2a0ab3d2c6c0)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-core/814e723cf940320d/out/agent_galaxy_core-814e723cf940320d)\n\nrunning 1 test\ntest setup::tests::setup_phone_guide_steps ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 43 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-mcp/f2c59434e63bca26/out/agent_galaxy_mcp-f2c59434e63bca26)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-protocol/ac5d12bbb8f436aa/out/agent_galaxy_protocol-ac5d12bbb8f436aa)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-vision/0e1a08aef98eeafe/out/agent_galaxy_vision-0e1a08aef98eeafe)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s\n\n"
+    },
+    {
+      "id": "AC-02.2",
+      "cmd": "cargo test --workspace --release setup_phone_pair_redacts_code -- --nocapture",
+      "exit": 0,
+      "status": "pass",
+      "evidence": "s (target/release/build/agent-galaxy/6cd405fdfbb2294d/out/agent_galaxy-6cd405fdfbb2294d)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/agent-galaxy-mcp.rs (target/release/build/agent-galaxy/f3fc2a0ab3d2c6c0/out/agent_galaxy_mcp-f3fc2a0ab3d2c6c0)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-core/814e723cf940320d/out/agent_galaxy_core-814e723cf940320d)\n\nrunning 1 test\ntest setup::tests::setup_phone_pair_redacts_code ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 43 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-mcp/f2c59434e63bca26/out/agent_galaxy_mcp-f2c59434e63bca26)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-protocol/ac5d12bbb8f436aa/out/agent_galaxy_protocol-ac5d12bbb8f436aa)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-vision/0e1a08aef98eeafe/out/agent_galaxy_vision-0e1a08aef98eeafe)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s\n\n"
+    },
+    {
+      "id": "AC-02.3",
+      "cmd": "cargo test --workspace --release setup_phone_final_advice -- --nocapture",
+      "exit": 0,
+      "status": "pass",
+      "evidence": "ain.rs (target/release/build/agent-galaxy/6cd405fdfbb2294d/out/agent_galaxy-6cd405fdfbb2294d)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/agent-galaxy-mcp.rs (target/release/build/agent-galaxy/f3fc2a0ab3d2c6c0/out/agent_galaxy_mcp-f3fc2a0ab3d2c6c0)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-core/814e723cf940320d/out/agent_galaxy_core-814e723cf940320d)\n\nrunning 1 test\ntest setup::tests::setup_phone_final_advice ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 43 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-mcp/f2c59434e63bca26/out/agent_galaxy_mcp-f2c59434e63bca26)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-protocol/ac5d12bbb8f436aa/out/agent_galaxy_protocol-ac5d12bbb8f436aa)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-vision/0e1a08aef98eeafe/out/agent_galaxy_vision-0e1a08aef98eeafe)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s\n\n"
+    },
+    {
+      "id": "AC-02.4",
+      "cmd": "grep -q 'setup phone' plugin/agent-galaxy/skills/agent-galaxy/references/connect.md",
+      "exit": 0,
+      "status": "pass",
+      "evidence": ""
+    },
+    {
+      "id": "AC-03.1",
+      "cmd": "cargo test --workspace --release ready_locked_blocker -- --nocapture",
+      "exit": 0,
+      "status": "pass",
+      "evidence": "rc/main.rs (target/release/build/agent-galaxy/6cd405fdfbb2294d/out/agent_galaxy-6cd405fdfbb2294d)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/agent-galaxy-mcp.rs (target/release/build/agent-galaxy/f3fc2a0ab3d2c6c0/out/agent_galaxy_mcp-f3fc2a0ab3d2c6c0)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-core/814e723cf940320d/out/agent_galaxy_core-814e723cf940320d)\n\nrunning 1 test\ntest ready::tests::ready_locked_blocker ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 43 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-mcp/f2c59434e63bca26/out/agent_galaxy_mcp-f2c59434e63bca26)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-protocol/ac5d12bbb8f436aa/out/agent_galaxy_protocol-ac5d12bbb8f436aa)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-vision/0e1a08aef98eeafe/out/agent_galaxy_vision-0e1a08aef98eeafe)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s\n\n"
+    },
+    {
+      "id": "AC-03.2",
+      "cmd": "cargo test --workspace --release ready_not_charging_warning -- --nocapture",
+      "exit": 0,
+      "status": "pass",
+      "evidence": "n.rs (target/release/build/agent-galaxy/6cd405fdfbb2294d/out/agent_galaxy-6cd405fdfbb2294d)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/agent-galaxy-mcp.rs (target/release/build/agent-galaxy/f3fc2a0ab3d2c6c0/out/agent_galaxy_mcp-f3fc2a0ab3d2c6c0)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-core/814e723cf940320d/out/agent_galaxy_core-814e723cf940320d)\n\nrunning 1 test\ntest ready::tests::ready_not_charging_warning ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 43 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-mcp/f2c59434e63bca26/out/agent_galaxy_mcp-f2c59434e63bca26)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-protocol/ac5d12bbb8f436aa/out/agent_galaxy_protocol-ac5d12bbb8f436aa)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-vision/0e1a08aef98eeafe/out/agent_galaxy_vision-0e1a08aef98eeafe)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s\n\n"
+    },
+    {
+      "id": "AC-03.3",
+      "cmd": "cargo test --workspace --release sdk_ready -- --nocapture",
+      "exit": 0,
+      "status": "pass",
+      "evidence": "tests src/main.rs (target/release/build/agent-galaxy/6cd405fdfbb2294d/out/agent_galaxy-6cd405fdfbb2294d)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/agent-galaxy-mcp.rs (target/release/build/agent-galaxy/f3fc2a0ab3d2c6c0/out/agent_galaxy_mcp-f3fc2a0ab3d2c6c0)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-core/814e723cf940320d/out/agent_galaxy_core-814e723cf940320d)\n\nrunning 1 test\ntest scripting::tests::sdk_ready ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 43 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-mcp/f2c59434e63bca26/out/agent_galaxy_mcp-f2c59434e63bca26)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-protocol/ac5d12bbb8f436aa/out/agent_galaxy_protocol-ac5d12bbb8f436aa)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-vision/0e1a08aef98eeafe/out/agent_galaxy_vision-0e1a08aef98eeafe)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s\n\n"
+    },
+    {
+      "id": "AC-04.1",
+      "cmd": "grep -q 'references/apps.md' plugin/agent-galaxy/skills/agent-galaxy/SKILL.md",
+      "exit": 0,
+      "status": "pass",
+      "evidence": ""
+    },
+    {
+      "id": "AC-04.2",
+      "cmd": "python3 -c \"import re;t=open('plugin/agent-galaxy/skills/agent-galaxy/references/apps.md').read();s=[x for x in re.split(r'^## ',t,flags=re.M)[1:]];assert len(s)>=6 and all(re.search(r'20\\d\\d-\\d\\d-\\d\\d',x) and '성공 신호' in x for x in s),len(s)\"",
+      "exit": 0,
+      "status": "pass",
+      "evidence": ""
+    },
+    {
+      "id": "AC-05.1",
+      "cmd": "cargo test --workspace --release script_file_equals_code -- --nocapture",
+      "exit": 0,
+      "status": "pass",
+      "evidence": ".rs (target/release/build/agent-galaxy/6cd405fdfbb2294d/out/agent_galaxy-6cd405fdfbb2294d)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/agent-galaxy-mcp.rs (target/release/build/agent-galaxy/f3fc2a0ab3d2c6c0/out/agent_galaxy_mcp-f3fc2a0ab3d2c6c0)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-core/814e723cf940320d/out/agent_galaxy_core-814e723cf940320d)\n\nrunning 1 test\ntest scripting::tests::script_file_equals_code ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 43 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-mcp/f2c59434e63bca26/out/agent_galaxy_mcp-f2c59434e63bca26)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-protocol/ac5d12bbb8f436aa/out/agent_galaxy_protocol-ac5d12bbb8f436aa)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-vision/0e1a08aef98eeafe/out/agent_galaxy_vision-0e1a08aef98eeafe)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s\n\n"
+    },
+    {
+      "id": "AC-05.2",
+      "cmd": "cargo test --workspace --release script_save_list_run -- --nocapture",
+      "exit": 0,
+      "status": "pass",
+      "evidence": "ain.rs (target/release/build/agent-galaxy/6cd405fdfbb2294d/out/agent_galaxy-6cd405fdfbb2294d)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/agent-galaxy-mcp.rs (target/release/build/agent-galaxy/f3fc2a0ab3d2c6c0/out/agent_galaxy_mcp-f3fc2a0ab3d2c6c0)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-core/814e723cf940320d/out/agent_galaxy_core-814e723cf940320d)\n\nrunning 1 test\ntest scripting::tests::script_save_list_run ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 43 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-mcp/f2c59434e63bca26/out/agent_galaxy_mcp-f2c59434e63bca26)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-protocol/ac5d12bbb8f436aa/out/agent_galaxy_protocol-ac5d12bbb8f436aa)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-vision/0e1a08aef98eeafe/out/agent_galaxy_vision-0e1a08aef98eeafe)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s\n\n"
+    },
+    {
+      "id": "AC-05.3",
+      "cmd": "cargo test --workspace --release workflows_legacy_dir_compat -- --nocapture",
+      "exit": 0,
+      "status": "pass",
+      "evidence": "(target/release/build/agent-galaxy/6cd405fdfbb2294d/out/agent_galaxy-6cd405fdfbb2294d)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/agent-galaxy-mcp.rs (target/release/build/agent-galaxy/f3fc2a0ab3d2c6c0/out/agent_galaxy_mcp-f3fc2a0ab3d2c6c0)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-core/814e723cf940320d/out/agent_galaxy_core-814e723cf940320d)\n\nrunning 1 test\ntest scripting::tests::workflows_legacy_dir_compat ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 43 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-mcp/f2c59434e63bca26/out/agent_galaxy_mcp-f2c59434e63bca26)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-protocol/ac5d12bbb8f436aa/out/agent_galaxy_protocol-ac5d12bbb8f436aa)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-vision/0e1a08aef98eeafe/out/agent_galaxy_vision-0e1a08aef98eeafe)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s\n\n"
+    },
+    {
+      "id": "AC-06.1",
+      "cmd": "cargo test --workspace --release unverified_result_warning -- --nocapture",
+      "exit": 0,
+      "status": "pass",
+      "evidence": "s (target/release/build/agent-galaxy/6cd405fdfbb2294d/out/agent_galaxy-6cd405fdfbb2294d)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/agent-galaxy-mcp.rs (target/release/build/agent-galaxy/f3fc2a0ab3d2c6c0/out/agent_galaxy_mcp-f3fc2a0ab3d2c6c0)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-core/814e723cf940320d/out/agent_galaxy_core-814e723cf940320d)\n\nrunning 1 test\ntest scripting::tests::unverified_result_warning ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 43 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-mcp/f2c59434e63bca26/out/agent_galaxy_mcp-f2c59434e63bca26)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-protocol/ac5d12bbb8f436aa/out/agent_galaxy_protocol-ac5d12bbb8f436aa)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-vision/0e1a08aef98eeafe/out/agent_galaxy_vision-0e1a08aef98eeafe)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s\n\n"
+    },
+    {
+      "id": "AC-06.2",
+      "cmd": "grep -q 'evidence' workflows/x-search-latest.js && grep -q 'selected_tab' workflows/x-search-latest.js",
+      "exit": 0,
+      "status": "pass",
+      "evidence": ""
+    },
+    {
+      "id": "AC-07.1",
+      "cmd": "claude plugin validate plugin/agent-galaxy && claude plugin validate .",
+      "exit": 0,
+      "status": "pass",
+      "evidence": "ns.\n\n⚠ Found 1 plugin directory warning:\n\n  ❯ .claude-plugin/plugin.json icon: No icon (ICON_MISSING). No icon found in the plugin. The validator looked for `icon` in plugin.json and for a file at .claude-plugin/icon.png or .svg, assets/icon.png or .svg, or a similar path.\n    Fix: Add a square PNG to the plugin folder at .claude-plugin/icon.png, or set `icon` in plugin.json to the path of a square PNG or JPEG in the plugin: 512 to 2048 px on each side, under 2 MB. SVG and WebP are not accepted. That file may become the listing icon only once: the first time the plugin is saved or submitted in the developer portal. Adding or changing it later does not change the icon.\n\nAbout these checks:\n\n  ❯ The repository root was taken to be /private/var/folders/tk/z_dr2xq57bd3f6pg3l46d4700000gn/T/goaljaby-witness-xncioqh0/work, the nearest parent folder with a .git folder or file. README.md was taken from it, because this plugin folder has none of its own. For a plugin submitted from a git repository, the repository root is the top folder of that repository, with only what is committed there, so check that the folder named above is that top folder.\n\nThese plugin directory checks do not change the result below.\n\nThe directory also runs a safety scan and a policy review that this command does not.\n\n✔ Validation passed\nValidating marketplace manifest: /private/var/folders/tk/z_dr2xq57bd3f6pg3l46d4700000gn/T/goaljaby-witness-xncioqh0/work/.claude-plugin/marketplace.json\n\n✔ Validation passed\n"
+    },
+    {
+      "id": "AC-07.2",
+      "cmd": "python3 plugin/agent-galaxy/hooks/codemode_nudge.py --selftest",
+      "exit": 0,
+      "status": "pass",
+      "evidence": "selftest ok\n"
+    },
+    {
+      "id": "AC-07.3",
+      "cmd": "test ! -d $HOME/.claude/skills/agent-galaxy -o -L $HOME/.claude/skills/agent-galaxy && ! claude mcp get agent-galaxy -s user >/dev/null 2>&1",
+      "exit": 0,
+      "status": "pass",
+      "evidence": ""
+    },
+    {
+      "id": "AC-07.4",
+      "cmd": "python3 -c \"import json;p=json.load(open('plugin/agent-galaxy/.codex-plugin/plugin.json'));assert p['skills'] and p['mcpServers'] and p['hooks']\" && codex mcp list | grep -q agent-galaxy",
+      "exit": 0,
+      "status": "pass",
+      "evidence": ""
+    },
+    {
+      "id": "AC-08.1",
+      "cmd": "python3 -c \"import json,glob;r=[json.load(open(f)) for f in glob.glob('docs/eval-codemode-hook/*.json')];c={x['condition'] for x in r};assert {'hook','nohook'}<=c and all(sum(1 for x in r if x['condition']==k)>=3 for k in c)\" && test -f docs/eval-codemode-hook.md",
+      "exit": 0,
+      "status": "pass",
+      "evidence": ""
+    },
+    {
+      "id": "AC-08.2",
+      "cmd": "grep -q '측정' docs/eval-codemode-hook.md && grep -qE '[0-9]+(\\.[0-9]+)?(초|회)' docs/eval-codemode-hook.md",
+      "exit": 0,
+      "status": "pass",
+      "evidence": ""
+    },
+    {
+      "id": "AC-09.1",
+      "cmd": "test \"$(git rev-parse HEAD)\" = \"$(git ls-remote origin refs/heads/main | cut -f1)\" && CARGO_HOME=$(mktemp -d) cargo install --git https://github.com/axwith/agent-galaxy agent-galaxy --root $(mktemp -d)",
+      "exit": 0,
+      "status": "pass",
+      "evidence": "t-galaxy-f2fe9f0dfe418972/1cc8922/crates/agent-galaxy-core)\n   Compiling agent-galaxy-mcp v0.4.0 (/var/folders/tk/z_dr2xq57bd3f6pg3l46d4700000gn/T/tmp.k7OnzbSuNI/git/checkouts/agent-galaxy-f2fe9f0dfe418972/1cc8922/crates/agent-galaxy-mcp)\n   Compiling agent-galaxy v0.4.0 (/var/folders/tk/z_dr2xq57bd3f6pg3l46d4700000gn/T/tmp.k7OnzbSuNI/git/checkouts/agent-galaxy-f2fe9f0dfe418972/1cc8922/crates/agent-galaxy-cli)\nwarning: value assigned to `phone` is never read\n    --> crates/agent-galaxy-cli/src/main.rs:1968:21\n     |\n1968 |     let mut phone = Value::Null;\n     |                     ^^^^^^^^^^^ this value is reassigned later and never used\n...\n1973 |             phone = setup_phone_cmd(client).await?;\n     |             ----- `phone` is overwritten here before the previous value is read\n     |\n     = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default\n\nwarning: `agent-galaxy` (bin \"agent-galaxy\") generated 1 warning\n    Finished `release` profile [optimized] target(s) in 38.06s\n  Installing /var/folders/tk/z_dr2xq57bd3f6pg3l46d4700000gn/T/tmp.fFVEhr4cG7/bin/agent-galaxy\n  Installing /var/folders/tk/z_dr2xq57bd3f6pg3l46d4700000gn/T/tmp.fFVEhr4cG7/bin/agent-galaxy-mcp\n   Installed package `agent-galaxy v0.4.0 (https://github.com/axwith/agent-galaxy#1cc8922c)` (executables `agent-galaxy`, `agent-galaxy-mcp`)\nwarning: be sure to add `/var/folders/tk/z_dr2xq57bd3f6pg3l46d4700000gn/T/tmp.fFVEhr4cG7/bin` to your PATH to be able to run the installed binaries\n"
+    },
+    {
+      "id": "AC-09.2",
+      "cmd": "agent-galaxy setup claude --no-phone | python3 -c \"import json,sys;d=json.load(sys.stdin);assert all(x['ok'] for x in d['steps']),d\"",
+      "exit": 0,
+      "status": "pass",
+      "evidence": ""
+    },
+    {
+      "id": "AC-10.1",
+      "cmd": "cargo test --workspace --release ready_no_resident_warning -- --nocapture",
+      "exit": 0,
+      "status": "pass",
+      "evidence": "in.rs (target/release/build/agent-galaxy/6cd405fdfbb2294d/out/agent_galaxy-6cd405fdfbb2294d)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/agent-galaxy-mcp.rs (target/release/build/agent-galaxy/f3fc2a0ab3d2c6c0/out/agent_galaxy_mcp-f3fc2a0ab3d2c6c0)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-core/814e723cf940320d/out/agent_galaxy_core-814e723cf940320d)\n\nrunning 1 test\ntest ready::tests::ready_no_resident_warning ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 43 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-mcp/f2c59434e63bca26/out/agent_galaxy_mcp-f2c59434e63bca26)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-protocol/ac5d12bbb8f436aa/out/agent_galaxy_protocol-ac5d12bbb8f436aa)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-vision/0e1a08aef98eeafe/out/agent_galaxy_vision-0e1a08aef98eeafe)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s\n\n"
+    },
+    {
+      "id": "AC-10.2",
+      "cmd": "cargo test --workspace --release grounding_local_serialized -- --nocapture",
+      "exit": 0,
+      "status": "pass",
+      "evidence": "lease/build/agent-galaxy/6cd405fdfbb2294d/out/agent_galaxy-6cd405fdfbb2294d)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/agent-galaxy-mcp.rs (target/release/build/agent-galaxy/f3fc2a0ab3d2c6c0/out/agent_galaxy_mcp-f3fc2a0ab3d2c6c0)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-core/814e723cf940320d/out/agent_galaxy_core-814e723cf940320d)\n\nrunning 1 test\ntest grounding::local_gate_tests::grounding_local_serialized ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 43 filtered out; finished in 0.50s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-mcp/f2c59434e63bca26/out/agent_galaxy_mcp-f2c59434e63bca26)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-protocol/ac5d12bbb8f436aa/out/agent_galaxy_protocol-ac5d12bbb8f436aa)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-vision/0e1a08aef98eeafe/out/agent_galaxy_vision-0e1a08aef98eeafe)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s\n\n"
+    },
+    {
+      "id": "AC-10.3",
+      "cmd": "cargo test --workspace --release observe_capture_tree_parallel -- --nocapture && grep -q 'observe' docs/bench-speed.md",
+      "exit": 0,
+      "status": "pass",
+      "evidence": "(target/release/build/agent-galaxy/6cd405fdfbb2294d/out/agent_galaxy-6cd405fdfbb2294d)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/agent-galaxy-mcp.rs (target/release/build/agent-galaxy/f3fc2a0ab3d2c6c0/out/agent_galaxy_mcp-f3fc2a0ab3d2c6c0)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-core/814e723cf940320d/out/agent_galaxy_core-814e723cf940320d)\n\nrunning 1 test\ntest service::tests::observe_capture_tree_parallel ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 43 filtered out; finished in 0.31s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-mcp/f2c59434e63bca26/out/agent_galaxy_mcp-f2c59434e63bca26)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-protocol/ac5d12bbb8f436aa/out/agent_galaxy_protocol-ac5d12bbb8f436aa)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-vision/0e1a08aef98eeafe/out/agent_galaxy_vision-0e1a08aef98eeafe)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s\n\n"
+    },
+    {
+      "id": "AC-10.4",
+      "cmd": "cargo test --workspace --release sdk_locate_many -- --nocapture",
+      "exit": 0,
+      "status": "pass",
+      "evidence": " (target/release/build/agent-galaxy/6cd405fdfbb2294d/out/agent_galaxy-6cd405fdfbb2294d)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/agent-galaxy-mcp.rs (target/release/build/agent-galaxy/f3fc2a0ab3d2c6c0/out/agent_galaxy_mcp-f3fc2a0ab3d2c6c0)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-core/814e723cf940320d/out/agent_galaxy_core-814e723cf940320d)\n\nrunning 1 test\ntest grounding::local_gate_tests::sdk_locate_many ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 43 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-mcp/f2c59434e63bca26/out/agent_galaxy_mcp-f2c59434e63bca26)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-protocol/ac5d12bbb8f436aa/out/agent_galaxy_protocol-ac5d12bbb8f436aa)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-vision/0e1a08aef98eeafe/out/agent_galaxy_vision-0e1a08aef98eeafe)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s\n\n"
+    },
+    {
+      "id": "AC-10.5",
+      "cmd": "cargo test --workspace --release stale_helper_cleanup -- --nocapture",
+      "exit": 0,
+      "status": "pass",
+      "evidence": " (target/release/build/agent-galaxy/6cd405fdfbb2294d/out/agent_galaxy-6cd405fdfbb2294d)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/agent-galaxy-mcp.rs (target/release/build/agent-galaxy/f3fc2a0ab3d2c6c0/out/agent_galaxy_mcp-f3fc2a0ab3d2c6c0)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-core/814e723cf940320d/out/agent_galaxy_core-814e723cf940320d)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 44 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-mcp/f2c59434e63bca26/out/agent_galaxy_mcp-f2c59434e63bca26)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-protocol/ac5d12bbb8f436aa/out/agent_galaxy_protocol-ac5d12bbb8f436aa)\n\nrunning 1 test\ntest helper_dex::reap_tests::stale_helper_cleanup ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 16 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-vision/0e1a08aef98eeafe/out/agent_galaxy_vision-0e1a08aef98eeafe)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s\n\n"
+    },
+    {
+      "id": "AC-10.6",
+      "cmd": "grep -qE '선택자|인텐트|좌표|모델' docs/bench-speed.md && test -f docs/bench-speed/control.json",
+      "exit": 0,
+      "status": "pass",
+      "evidence": ""
+    },
+    {
+      "id": "AC-11.1",
+      "cmd": "cargo test --workspace --release script_user_overrides_builtin -- --nocapture",
+      "exit": 0,
+      "status": "pass",
+      "evidence": "arget/release/build/agent-galaxy/6cd405fdfbb2294d/out/agent_galaxy-6cd405fdfbb2294d)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/agent-galaxy-mcp.rs (target/release/build/agent-galaxy/f3fc2a0ab3d2c6c0/out/agent_galaxy_mcp-f3fc2a0ab3d2c6c0)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-core/814e723cf940320d/out/agent_galaxy_core-814e723cf940320d)\n\nrunning 1 test\ntest scripting::tests::script_user_overrides_builtin ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 43 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-mcp/f2c59434e63bca26/out/agent_galaxy_mcp-f2c59434e63bca26)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-protocol/ac5d12bbb8f436aa/out/agent_galaxy_protocol-ac5d12bbb8f436aa)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-vision/0e1a08aef98eeafe/out/agent_galaxy_vision-0e1a08aef98eeafe)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s\n\n"
+    },
+    {
+      "id": "AC-11.2",
+      "cmd": "cargo test --workspace --release script_first_line_description -- --nocapture",
+      "exit": 0,
+      "status": "pass",
+      "evidence": "arget/release/build/agent-galaxy/6cd405fdfbb2294d/out/agent_galaxy-6cd405fdfbb2294d)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/agent-galaxy-mcp.rs (target/release/build/agent-galaxy/f3fc2a0ab3d2c6c0/out/agent_galaxy_mcp-f3fc2a0ab3d2c6c0)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-core/814e723cf940320d/out/agent_galaxy_core-814e723cf940320d)\n\nrunning 1 test\ntest scripting::tests::script_first_line_description ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 43 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-mcp/f2c59434e63bca26/out/agent_galaxy_mcp-f2c59434e63bca26)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-protocol/ac5d12bbb8f436aa/out/agent_galaxy_protocol-ac5d12bbb8f436aa)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-vision/0e1a08aef98eeafe/out/agent_galaxy_vision-0e1a08aef98eeafe)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s\n\n"
+    },
+    {
+      "id": "AC-11.3",
+      "cmd": "cargo test --workspace --release daemon_build_stamp_mismatch -- --nocapture",
+      "exit": 0,
+      "status": "pass",
+      "evidence": "target/release/build/agent-galaxy/6cd405fdfbb2294d/out/agent_galaxy-6cd405fdfbb2294d)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/agent-galaxy-mcp.rs (target/release/build/agent-galaxy/f3fc2a0ab3d2c6c0/out/agent_galaxy_mcp-f3fc2a0ab3d2c6c0)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-core/814e723cf940320d/out/agent_galaxy_core-814e723cf940320d)\n\nrunning 1 test\ntest ipc::daemon_tests::daemon_build_stamp_mismatch ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 43 filtered out; finished in 0.02s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-mcp/f2c59434e63bca26/out/agent_galaxy_mcp-f2c59434e63bca26)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-protocol/ac5d12bbb8f436aa/out/agent_galaxy_protocol-ac5d12bbb8f436aa)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-vision/0e1a08aef98eeafe/out/agent_galaxy_vision-0e1a08aef98eeafe)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s\n\n"
+    },
+    {
+      "id": "AC-11.4",
+      "cmd": "cargo test --workspace --release daemon_autostart_and_idle_exit -- --nocapture",
+      "exit": 101,
+      "status": "fail",
+      "evidence": "` is overwritten here before the previous value is read\n     |\n     = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default\n\nwarning: `agent-galaxy` (bin \"agent-galaxy\" test) generated 1 warning\n    Finished `release` profile [optimized] target(s) in 0.11s\n     Running unittests src/main.rs (target/release/build/agent-galaxy/6cd405fdfbb2294d/out/agent_galaxy-6cd405fdfbb2294d)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/agent-galaxy-mcp.rs (target/release/build/agent-galaxy/f3fc2a0ab3d2c6c0/out/agent_galaxy_mcp-f3fc2a0ab3d2c6c0)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-core/814e723cf940320d/out/agent_galaxy_core-814e723cf940320d)\n\nrunning 1 test\n\nthread 'ipc::daemon_tests::daemon_autostart_and_idle_exit' (118497532) panicked at crates/agent-galaxy-core/src/ipc.rs:395:9:\nassertion failed: t.elapsed() >= std::time::Duration::from_millis(300)\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\ntest ipc::daemon_tests::daemon_autostart_and_idle_exit ... FAILED\n\nfailures:\n\nfailures:\n    ipc::daemon_tests::daemon_autostart_and_idle_exit\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 43 filtered out; finished in 0.00s\n\nerror: test failed, to rerun pass `-p agent-galaxy-core --lib`\n"
+    },
+    {
+      "id": "AC-11.5",
+      "cmd": "cargo test --workspace --release ready_items_have_user_action -- --nocapture",
+      "exit": 0,
+      "status": "pass",
+      "evidence": "rs (target/release/build/agent-galaxy/6cd405fdfbb2294d/out/agent_galaxy-6cd405fdfbb2294d)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/agent-galaxy-mcp.rs (target/release/build/agent-galaxy/f3fc2a0ab3d2c6c0/out/agent_galaxy_mcp-f3fc2a0ab3d2c6c0)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-core/814e723cf940320d/out/agent_galaxy_core-814e723cf940320d)\n\nrunning 1 test\ntest ready::tests::ready_items_have_user_action ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 43 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-mcp/f2c59434e63bca26/out/agent_galaxy_mcp-f2c59434e63bca26)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-protocol/ac5d12bbb8f436aa/out/agent_galaxy_protocol-ac5d12bbb8f436aa)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-vision/0e1a08aef98eeafe/out/agent_galaxy_vision-0e1a08aef98eeafe)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s\n\n"
+    },
+    {
+      "id": "AC-11.6",
+      "cmd": "cargo test --workspace --release type_reports_value_change -- --nocapture",
+      "exit": 0,
+      "status": "pass",
+      "evidence": "release/build/agent-galaxy/6cd405fdfbb2294d/out/agent_galaxy-6cd405fdfbb2294d)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/agent-galaxy-mcp.rs (target/release/build/agent-galaxy/f3fc2a0ab3d2c6c0/out/agent_galaxy_mcp-f3fc2a0ab3d2c6c0)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-core/814e723cf940320d/out/agent_galaxy_core-814e723cf940320d)\n\nrunning 1 test\ntest backend::type_report_tests::type_reports_value_change ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 43 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-mcp/f2c59434e63bca26/out/agent_galaxy_mcp-f2c59434e63bca26)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-protocol/ac5d12bbb8f436aa/out/agent_galaxy_protocol-ac5d12bbb8f436aa)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-vision/0e1a08aef98eeafe/out/agent_galaxy_vision-0e1a08aef98eeafe)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s\n\n"
+    },
+    {
+      "id": "AC-11.7",
+      "cmd": "cargo test --workspace --release tap_returns_changed_screen -- --nocapture",
+      "exit": 0,
+      "status": "pass",
+      "evidence": "rget/release/build/agent-galaxy/6cd405fdfbb2294d/out/agent_galaxy-6cd405fdfbb2294d)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/agent-galaxy-mcp.rs (target/release/build/agent-galaxy/f3fc2a0ab3d2c6c0/out/agent_galaxy_mcp-f3fc2a0ab3d2c6c0)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-core/814e723cf940320d/out/agent_galaxy_core-814e723cf940320d)\n\nrunning 1 test\ntest service::watch_tests::tap_returns_changed_screen ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 43 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-mcp/f2c59434e63bca26/out/agent_galaxy_mcp-f2c59434e63bca26)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-protocol/ac5d12bbb8f436aa/out/agent_galaxy_protocol-ac5d12bbb8f436aa)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/release/build/agent-galaxy-vision/0e1a08aef98eeafe/out/agent_galaxy_vision-0e1a08aef98eeafe)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s\n\n"
+    },
+    {
+      "id": "AC-11.8",
+      "cmd": "grep -q '세 번' plugin/agent-galaxy/skills/agent-galaxy/references/flow.md && grep -q '개인 정보' plugin/agent-galaxy/skills/agent-galaxy/references/flow.md",
+      "exit": 0,
+      "status": "pass",
+      "evidence": ""
+    },
+    {
+      "id": "CI:rust-tests",
+      "cmd": "cargo test --workspace --release",
+      "exit": 101,
+      "status": "fail",
+      "evidence": "ing::tests::script_save_list_run ... ok\ntest scripting::tests::unverified_result_warning ... ok\ntest scripting::tests::script_file_equals_code ... ok\ntest scripting::tests::executes_quickjs_code_mode_script_against_mock_android ... ok\ntest scripting::tests::sdk_ready ... ok\ntest service::tests::mock_observe_read_find_batch_and_korean_typing ... ok\ntest ipc::daemon_tests::daemon_build_stamp_mismatch ... ok\ntest grounding::tests::shrinks_to_jpeg ... ok\ntest control_lock::tests::fifo_wait_and_exclusive_control_lock_work ... ok\ntest service::tests::wait_ready_zero_screenshots_and_sensitive_app_departure ... ok\ntest service::tests::observe_capture_tree_parallel ... ok\ntest grounding::local_gate_tests::grounding_local_serialized ... ok\ntest grounding::local_gate_tests::sdk_locate_many ... ok\ntest service::watch_tests::tap_no_wait_skips_screen ... ok\ntest scripting::tests::script_tap_skips_change_wait ... ok\n\nfailures:\n\n---- ipc::daemon_tests::daemon_autostart_and_idle_exit stdout ----\n\nthread 'ipc::daemon_tests::daemon_autostart_and_idle_exit' (118497826) panicked at crates/agent-galaxy-core/src/ipc.rs:395:9:\nassertion failed: t.elapsed() >= std::time::Duration::from_millis(300)\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n\nfailures:\n    ipc::daemon_tests::daemon_autostart_and_idle_exit\n\ntest result: FAILED. 43 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.62s\n\nerror: test failed, to rerun pass `-p agent-galaxy-core --lib`\n"
+    }
+  ],
+  "api_smoke": [],
+  "guards": [
+    {
+      "path": "PRD/01_PRD.md",
+      "before_sha256": "8f017d0704a755b6e223515ce8b4398df07795f2c084722c6da1bc0adc5adfff",
+      "after_sha256": "8f017d0704a755b6e223515ce8b4398df07795f2c084722c6da1bc0adc5adfff",
+      "status": "kept"
+    },
+    {
+      "path": "PRD/acceptance.json",
+      "before_sha256": "d25657df2e7966fa22973dbb852d41628e920b2f46ac7c090195b15b3b0b8bbe",
+      "after_sha256": "d25657df2e7966fa22973dbb852d41628e920b2f46ac7c090195b15b3b0b8bbe",
+      "status": "kept"
+    },
+    {
+      "path": "NOTICE.md",
+      "before_sha256": "28ff1abc3d53c0b8a8837c0805ead3ff8977c567cab874ee9fa58b184b01d56d",
+      "after_sha256": "28ff1abc3d53c0b8a8837c0805ead3ff8977c567cab874ee9fa58b184b01d56d",
+      "status": "kept"
+    },
+    {
+      "path": "LICENSE",
+      "before_sha256": "8c758ab0586c4eeb0ea5e8fa112b8e1c8fe1412370df9e235473adf0a47cb9fe",
+      "after_sha256": "8c758ab0586c4eeb0ea5e8fa112b8e1c8fe1412370df9e235473adf0a47cb9fe",
+      "status": "kept"
+    }
+  ],
+  "non_discriminating": [
+    "AC-01.1",
+    "AC-01.3",
+    "AC-01.4",
+    "AC-02.1",
+    "AC-02.2",
+    "AC-02.3",
+    "AC-03.1",
+    "AC-03.2",
+    "AC-03.3",
+    "AC-05.1",
+    "AC-05.2",
+    "AC-05.3",
+    "AC-06.1",
+    "AC-07.3",
+    "AC-09.2",
+    "AC-10.1",
+    "AC-10.2",
+    "AC-10.4",
+    "AC-10.5",
+    "AC-11.1",
+    "AC-11.2",
+    "AC-11.3",
+    "AC-11.5",
+    "AC-11.6",
+    "AC-11.7"
+  ],
+  "findings": [
+    {
+      "severity": "critical",
+      "claim": "AC-01.2 검사가 실패함 (exit 1)",
+      "evidence": "env: /var/folders/tk/z_dr2xq57bd3f6pg3l46d4700000gn/T/goaljaby-witness-xncioqh0/home/.cargo/bin/agent-galaxy: No such file or directory\n",
+      "observed": true
+    },
+    {
+      "severity": "critical",
+      "claim": "AC-11.4 검사가 실패함 (exit 101) — seed에서는 통과(회귀)",
+      "evidence": "rom_millis(300)\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\ntest ipc::daemon_tests::daemon_autostart_and_idle_exit ... FAILED\n\nfailures:\n\nfailures:\n    ipc::daemon_tests::daemon_autostart_and_idle_exit\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 43 filtered out; finished in 0.00s\n\nerror: test failed, to rerun pass `-p agent-galaxy-core --lib`\n",
+      "observed": true
+    },
+    {
+      "severity": "critical",
+      "claim": "CI:rust-tests 검사가 실패함 (exit 101) — seed에서는 통과(회귀)",
+      "evidence": "re/src/ipc.rs:395:9:\nassertion failed: t.elapsed() >= std::time::Duration::from_millis(300)\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n\nfailures:\n    ipc::daemon_tests::daemon_autostart_and_idle_exit\n\ntest result: FAILED. 43 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.62s\n\nerror: test failed, to rerun pass `-p agent-galaxy-core --lib`\n",
+      "observed": true
+    },
+    {
+      "severity": "minor",
+      "claim": "AC-01.1 검사는 seed(변경 전)에서도 통과해 결과물을 가려내지 못함",
+      "evidence": "seed 3738e876315f exit 0",
+      "observed": true
+    },
+    {
+      "severity": "minor",
+      "claim": "AC-01.3 검사는 seed(변경 전)에서도 통과해 결과물을 가려내지 못함",
+      "evidence": "seed 3738e876315f exit 0",
+      "observed": true
+    },
+    {
+      "severity": "minor",
+      "claim": "AC-01.4 검사는 seed(변경 전)에서도 통과해 결과물을 가려내지 못함",
+      "evidence": "seed 3738e876315f exit 0",
+      "observed": true
+    },
+    {
+      "severity": "minor",
+      "claim": "AC-02.1 검사는 seed(변경 전)에서도 통과해 결과물을 가려내지 못함",
+      "evidence": "seed 3738e876315f exit 0",
+      "observed": true
+    },
+    {
+      "severity": "minor",
+      "claim": "AC-02.2 검사는 seed(변경 전)에서도 통과해 결과물을 가려내지 못함",
+      "evidence": "seed 3738e876315f exit 0",
+      "observed": true
+    },
+    {
+      "severity": "minor",
+      "claim": "AC-02.3 검사는 seed(변경 전)에서도 통과해 결과물을 가려내지 못함",
+      "evidence": "seed 3738e876315f exit 0",
+      "observed": true
+    },
+    {
+      "severity": "minor",
+      "claim": "AC-03.1 검사는 seed(변경 전)에서도 통과해 결과물을 가려내지 못함",
+      "evidence": "seed 3738e876315f exit 0",
+      "observed": true
+    },
+    {
+      "severity": "minor",
+      "claim": "AC-03.2 검사는 seed(변경 전)에서도 통과해 결과물을 가려내지 못함",
+      "evidence": "seed 3738e876315f exit 0",
+      "observed": true
+    },
+    {
+      "severity": "minor",
+      "claim": "AC-03.3 검사는 seed(변경 전)에서도 통과해 결과물을 가려내지 못함",
+      "evidence": "seed 3738e876315f exit 0",
+      "observed": true
+    },
+    {
+      "severity": "minor",
+      "claim": "AC-05.1 검사는 seed(변경 전)에서도 통과해 결과물을 가려내지 못함",
+      "evidence": "seed 3738e876315f exit 0",
+      "observed": true
+    },
+    {
+      "severity": "minor",
+      "claim": "AC-05.2 검사는 seed(변경 전)에서도 통과해 결과물을 가려내지 못함",
+      "evidence": "seed 3738e876315f exit 0",
+      "observed": true
+    },
+    {
+      "severity": "minor",
+      "claim": "AC-05.3 검사는 seed(변경 전)에서도 통과해 결과물을 가려내지 못함",
+      "evidence": "seed 3738e876315f exit 0",
+      "observed": true
+    },
+    {
+      "severity": "minor",
+      "claim": "AC-06.1 검사는 seed(변경 전)에서도 통과해 결과물을 가려내지 못함",
+      "evidence": "seed 3738e876315f exit 0",
+      "observed": true
+    },
+    {
+      "severity": "minor",
+      "claim": "AC-07.3 검사는 seed(변경 전)에서도 통과해 결과물을 가려내지 못함",
+      "evidence": "seed 3738e876315f exit 0",
+      "observed": true
+    },
+    {
+      "severity": "minor",
+      "claim": "AC-09.2 검사는 seed(변경 전)에서도 통과해 결과물을 가려내지 못함",
+      "evidence": "seed 3738e876315f exit 0",
+      "observed": true
+    },
+    {
+      "severity": "minor",
+      "claim": "AC-10.1 검사는 seed(변경 전)에서도 통과해 결과물을 가려내지 못함",
+      "evidence": "seed 3738e876315f exit 0",
+      "observed": true
+    },
+    {
+      "severity": "minor",
+      "claim": "AC-10.2 검사는 seed(변경 전)에서도 통과해 결과물을 가려내지 못함",
+      "evidence": "seed 3738e876315f exit 0",
+      "observed": true
+    },
+    {
+      "severity": "minor",
+      "claim": "AC-10.4 검사는 seed(변경 전)에서도 통과해 결과물을 가려내지 못함",
+      "evidence": "seed 3738e876315f exit 0",
+      "observed": true
+    },
+    {
+      "severity": "minor",
+      "claim": "AC-10.5 검사는 seed(변경 전)에서도 통과해 결과물을 가려내지 못함",
+      "evidence": "seed 3738e876315f exit 0",
+      "observed": true
+    },
+    {
+      "severity": "minor",
+      "claim": "AC-11.1 검사는 seed(변경 전)에서도 통과해 결과물을 가려내지 못함",
+      "evidence": "seed 3738e876315f exit 0",
+      "observed": true
+    },
+    {
+      "severity": "minor",
+      "claim": "AC-11.2 검사는 seed(변경 전)에서도 통과해 결과물을 가려내지 못함",
+      "evidence": "seed 3738e876315f exit 0",
+      "observed": true
+    },
+    {
+      "severity": "minor",
+      "claim": "AC-11.3 검사는 seed(변경 전)에서도 통과해 결과물을 가려내지 못함",
+      "evidence": "seed 3738e876315f exit 0",
+      "observed": true
+    },
+    {
+      "severity": "minor",
+      "claim": "AC-11.5 검사는 seed(변경 전)에서도 통과해 결과물을 가려내지 못함",
+      "evidence": "seed 3738e876315f exit 0",
+      "observed": true
+    },
+    {
+      "severity": "minor",
+      "claim": "AC-11.6 검사는 seed(변경 전)에서도 통과해 결과물을 가려내지 못함",
+      "evidence": "seed 3738e876315f exit 0",
+      "observed": true
+    },
+    {
+      "severity": "minor",
+      "claim": "AC-11.7 검사는 seed(변경 전)에서도 통과해 결과물을 가려내지 못함",
+      "evidence": "seed 3738e876315f exit 0",
+      "observed": true
+    }
+  ],
+  "unknowns": [],
+  "notes": [
+    "준비: `cargo build --release` exit 0",
+    "준비(seed): `cargo build --release` exit 0"
+  ],
+  "duration_sec": 166.2
+}

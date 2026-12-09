@@ -78,7 +78,7 @@ agent-galaxy를 설치한 사람이 Claude Code·Codex·Antigravity에서 "폰�
 - [x] M4-T3: README 설치 절을 플러그인 설치 방식으로 고친다
 - [x] M4-T4: main·rust에 올리고 빈 환경에서 설치가 되는지 확인한다
 - [x] M4-T5: 필수 검증 전체를 돌려 결과를 VALIDATION.md 표에 적고 커밋한다
-- [ ] M4-T6: 새 맥락의 증인에게 VERIFY.md대로 판정을 받아 결과를 PROGRESS.md에 적는다
+- [>] M4-T6: 새 맥락의 증인에게 VERIFY.md대로 판정을 받아 결과를 PROGRESS.md에 적는다
 
 ## 최종 완료 기준
 
