@@ -73,7 +73,7 @@ agent-galaxy를 설치한 사람이 Claude Code·Codex·Antigravity에서 "폰�
 - 검증: VALIDATION.md 마일스톤 4 명령과 필수 검증 전체
 
 작업 (상태: `[ ]` 대기 · `[>]` 진행 · `[x]` 완료 · `[!]` 사람 대기)
-- [ ] M4-T1: 같은 폰 작업을 훅 있음·없음으로 3번씩 돌려 호출 수·시간을 JSON으로 남긴다
+- [!] M4-T1: 같은 폰 작업을 훅 있음·없음으로 3번씩 돌려 호출 수·시간을 JSON으로 남긴다
 - [ ] M4-T2: 측정 결과만으로 결론을 `docs/eval-codemode-hook.md`에 쓴다
 - [x] M4-T3: README 설치 절을 플러그인 설치 방식으로 고친다
 - [x] M4-T4: main·rust에 올리고 빈 환경에서 설치가 되는지 확인한다

@@ -57,7 +57,13 @@ agent-galaxy를 설치한 사람이 Claude Code·Codex·Antigravity에서 폰 �
 ## 마지막 검증 결과
 
 ```text
-(골 실행 전)
+2026-12-09 14:10 KST (4382061)
+cargo test --workspace --release  → 전체 통과 (core 43 · mcp 17 · protocol 4 · 기타 2)
+python3 PRD/run_acceptance.py     → 37/40 passed, exit 1
+  FAIL AC-08.1  docs/eval-codemode-hook/*.json 없음 (훅 비교 시험 미실행 — 폰 잠김)
+  FAIL AC-08.2  docs/eval-codemode-hook.md 없음 (같은 이유)
+  FAIL AC-10.6  docs/bench-speed/control.json 없음 (실행 방식 4종 측정 미실행 — 폰 잠김)
+agent-galaxy ready                → ready:false, LOCKED·SCREEN_OFF, NOT_CHARGING
 ```
 
 ## 실패 시도
@@ -90,6 +96,17 @@ PLAN.md의 마일스톤 1부터 시작
 - 실기기 항목(AC-03 실측, AC-10.3·10.6, AC-08)은 폰 잠금 해제·충전이 필요하다. 이 맥의 A53은 충전기를 빼면 1~2분 내 잠긴다.
 - 같은 저장소에서 다른 세션이 `workflows/x_to_docs.py`·`x-search-latest.js`를 고치는 중(미커밋). 경로 지정 커밋만 한다.
 - 막는 가정 없음. 미확인 가정 A-01(claude plugin CLI 자동 설치), A-08(Antigravity 훅 없음)은 실측으로 확인.
+
+```text
+BLOCKED: 남은 작업은 모두 잠금 해제된 폰이 필요하다 (2026-12-09 13:40~14:10 계속 LOCKED·SCREEN_OFF, 충전기 분리)
+- 실패한 명령 또는 기준: AC-08.1, AC-08.2 (훅 비교 시험), AC-10.6 (실행 방식 4종 측정), M1-T6 실기기 검증(잠금 해제 ready, youtube-search verified:true)
+- 시도 1: 13:40 agent-galaxy ready → LOCKED·SCREEN_OFF → 폰 없이 되는 작업(M2·M3·M4-T3·T4)을 먼저 진행
+- 시도 2: 14:05 ready → LOCKED·SCREEN_OFF, scripts/eval_codemode_hook.py 실행 → PHONE_NOT_READY로 즉시 멈춤
+- 시도 3: 14:10 ready → LOCKED·SCREEN_OFF (에이전트는 PIN·지문을 대신 넣지 않는다)
+- 다음 안전한 선택지:
+  1) 폰을 충전기에 꽂고 잠금을 푼 뒤 화면을 켠 채로 두고 /insane-loop로 재개 → M1-T6 → M2-T6(phone_bench control) → M4-T1(python3 scripts/eval_codemode_hook.py --n 3, 약 20~30분) → M4-T2 → M4-T5 → M4-T6
+  2) 실기기 항목을 이번 골에서 빼기로 사람이 정하면 PRD 완료 기준(AC-08·AC-10.6)을 고쳐야 한다(사람 결정)
+```
 
 막혀서 멈출 때는 이 섹션에 `BLOCKED:` 블록을 적는다(형식은 RECOVERY.md).
 
