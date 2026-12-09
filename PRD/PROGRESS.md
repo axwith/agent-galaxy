@@ -25,7 +25,7 @@ agent-galaxy를 설치한 사람이 Claude Code·Codex·Antigravity에서 폰 �
 
 ## 현재 마일스톤
 
-마일스톤 1 시작 전
+마일스톤 2 (마일스톤 1은 실기기 검증 M1-T6만 폰 잠금 해제 대기)
 
 ## 체크포인트 커밋
 
@@ -33,6 +33,14 @@ agent-galaxy를 설치한 사람이 Claude Code·Codex·Antigravity에서 폰 �
 
 | 작업 ID | 커밋 | 통과한 검증 |
 | --- | --- | --- |
+| (계획) | 9043edd | 골 문서 커밋 |
+| M1-T1 | 5d0663f | run_acceptance.py --only 필터 동작 |
+| M1-T2 | 19b45ab | cargo test ready_*·sdk_ready, run_acceptance AC-03·AC-10.1·AC-11.5 5/5, 실기기 ready(LOCKED·SCREEN_OFF·NOT_CHARGING) |
+| M1-T3 | 9e9da7c | setup_phone_* 3개, 가짜 터미널 대화형 실행(고정 포트 감지·stay-awake·LOCKED 안내) |
+| M1-T4·T7 | ea8f410 | script_* 5개, CLI --save/--list/--name/--file 스모크 |
+| M1-T5 | f61e1ee | unverified_result_warning, AC-06 2/2 |
+| M1-T8 | 8c7a41d | doctor --device readiness 항목 실기기 출력 |
+| M1-T9 | 09d00c2 | type_reports_value_change (실기기 입력은 잠금으로 미실시) |
 
 ## 마지막 검증 결과
 
@@ -66,6 +74,7 @@ PLAN.md의 마일스톤 1부터 시작
 
 ## 리스크 / 블로커
 
+- M1-T6(마일스톤 1 실기기 검증: 잠금 해제 상태 ready, youtube-search verified:true)은 폰 잠금 해제 대기 — 2026-12-09 13:40 ready: LOCKED·SCREEN_OFF. AC-02.4는 플러그인 폴더(M3) 뒤에 통과 예정.
 - 실기기 항목(AC-03 실측, AC-10.3·10.6, AC-08)은 폰 잠금 해제·충전이 필요하다. 이 맥의 A53은 충전기를 빼면 1~2분 내 잠긴다.
 - 같은 저장소에서 다른 세션이 `workflows/x_to_docs.py`·`x-search-latest.js`를 고치는 중(미커밋). 경로 지정 커밋만 한다.
 - 막는 가정 없음. 미확인 가정 A-01(claude plugin CLI 자동 설치), A-08(Antigravity 훅 없음)은 실측으로 확인.
