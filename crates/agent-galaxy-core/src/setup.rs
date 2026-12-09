@@ -165,3 +165,299 @@ mod tests {
         assert!(!b.contains("connect keep") && !b.contains("충전기를 연결") && b.contains("ready"));
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// Agent harness wiring: `agent-galaxy setup claude | codex | antigravity | all`.
+
+/// Marketplace source (GitHub repo or local path) for the agent-galaxy plugin.
+pub const MARKETPLACE_ENV: &str = "AGENT_GALAXY_MARKETPLACE";
+pub const DEFAULT_MARKETPLACE: &str = "axwith/agent-galaxy";
+
+/// Skill files embedded at build time so every harness gets the skill of this exact version.
+pub const SKILL_FILES: &[(&str, &str)] = &[
+    ("SKILL.md", include_str!("../../../plugin/agent-galaxy/skills/agent-galaxy/SKILL.md")),
+    ("references/apps.md", include_str!("../../../plugin/agent-galaxy/skills/agent-galaxy/references/apps.md")),
+    ("references/connect.md", include_str!("../../../plugin/agent-galaxy/skills/agent-galaxy/references/connect.md")),
+    ("references/debug.md", include_str!("../../../plugin/agent-galaxy/skills/agent-galaxy/references/debug.md")),
+    ("references/do.md", include_str!("../../../plugin/agent-galaxy/skills/agent-galaxy/references/do.md")),
+    ("references/flow.md", include_str!("../../../plugin/agent-galaxy/skills/agent-galaxy/references/flow.md")),
+    ("references/look.md", include_str!("../../../plugin/agent-galaxy/skills/agent-galaxy/references/look.md")),
+    ("references/safety.md", include_str!("../../../plugin/agent-galaxy/skills/agent-galaxy/references/safety.md")),
+];
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SetupStep {
+    pub harness: String,
+    pub name: String,
+    pub ok: bool,
+    pub detail: String,
+    /// What a human should run if this failed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fix: Option<String>,
+}
+
+fn step(h: &str, name: &str, ok: bool, detail: impl Into<String>, fix: Option<String>) -> SetupStep {
+    // keep the last three lines of tool output
+    let d: String = detail.into();
+    let tail = d.trim().lines().rev().take(3).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join(" | ");
+    SetupStep { harness: h.into(), name: name.into(), ok, detail: tail, fix }
+}
+
+fn which(bin: &str) -> Option<std::path::PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path).map(|d| d.join(bin)).find(|p| p.is_file())
+}
+
+/// Run a command (skipped in dry-run). Returns (ok, combined output tail).
+fn run(dry: bool, prog: &str, args: &[&str]) -> (bool, String) {
+    if dry {
+        return (true, format!("(dry-run) {prog} {}", args.join(" ")));
+    }
+    match std::process::Command::new(prog).args(args).stdin(std::process::Stdio::null()).output() {
+        Ok(o) => {
+            let text = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+            (o.status.success(), text.trim().to_string())
+        }
+        Err(e) => (false, e.to_string()),
+    }
+}
+
+fn home() -> std::path::PathBuf {
+    dirs::home_dir().unwrap_or_default()
+}
+
+fn stamp() -> String {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs().to_string()).unwrap_or_default()
+}
+
+/// Common prerequisites: binaries on PATH, adb.
+pub fn check_common(dry: bool) -> Vec<SetupStep> {
+    let _ = dry;
+    let mut v = Vec::new();
+    let cargo_bin = home().join(".cargo").join("bin");
+    match which("agent-galaxy-mcp") {
+        Some(p) => v.push(step("common", "path", true, format!("agent-galaxy-mcp at {}", p.display()), None)),
+        None => {
+            let installed = cargo_bin.join("agent-galaxy-mcp").is_file();
+            v.push(step("common", "path", false,
+                if installed { format!("agent-galaxy-mcp is in {} but that folder is not on PATH", cargo_bin.display()) } else { "agent-galaxy-mcp not found".into() },
+                Some(if installed {
+                    "echo 'export PATH=\"$HOME/.cargo/bin:$PATH\"' >> ~/.zshrc && exec zsh".into()
+                } else {
+                    "cargo install --git https://github.com/axwith/agent-galaxy agent-galaxy".into()
+                })));
+        }
+    }
+    v.push(match which("adb") {
+        Some(p) => step("common", "adb", true, p.display().to_string(), None),
+        None => step("common", "adb", false, "adb not found", Some("brew install --cask android-platform-tools".into())),
+    });
+    v
+}
+
+/// The installed MCP binary, as an absolute path when possible (GUI apps may not inherit the shell PATH).
+fn mcp_bin() -> String {
+    which("agent-galaxy-mcp")
+        .or_else(|| Some(home().join(".cargo/bin/agent-galaxy-mcp")).filter(|p| p.is_file()))
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|| "agent-galaxy-mcp".into())
+}
+
+pub fn setup_claude(dry: bool, source: &str) -> Vec<SetupStep> {
+    let h = "claude";
+    let mut v = Vec::new();
+    if which("claude").is_none() {
+        v.push(step(h, "plugin_cli", false, "claude CLI not found",
+            Some(format!("in Claude Code: /plugin marketplace add {source}  then  /plugin install agent-galaxy@agent-galaxy"))));
+        return v;
+    }
+    let (listed, out) = run(false, "claude", &["plugin", "marketplace", "list"]);
+    let have = listed && out.contains("agent-galaxy");
+    let (ok, d) = if have {
+        run(dry, "claude", &["plugin", "marketplace", "update", "agent-galaxy"])
+    } else {
+        run(dry, "claude", &["plugin", "marketplace", "add", source])
+    };
+    v.push(step(h, "plugin_marketplace", ok, d, (!ok).then(|| format!("claude plugin marketplace add {source}"))));
+    let (_, plist) = run(false, "claude", &["plugin", "list"]);
+    let (ok, d) = if plist.contains("agent-galaxy@agent-galaxy") {
+        run(dry, "claude", &["plugin", "update", "agent-galaxy@agent-galaxy"])
+    } else {
+        run(dry, "claude", &["plugin", "install", "agent-galaxy@agent-galaxy"])
+    };
+    v.push(step(h, "plugin_install", ok, d, (!ok).then(|| "claude plugin install agent-galaxy@agent-galaxy".into())));
+    // The plugin brings its own skill + MCP server: retire an older hand-made user-level copy so the router
+    // and the server are not registered twice.
+    let (got, info) = run(false, "claude", &["mcp", "get", "agent-galaxy"]);
+    if got && info.to_ascii_lowercase().contains("user config") || run(false, "claude", &["mcp", "list"]).1.lines().any(|l| l.starts_with("agent-galaxy:")) {
+        let (ok, d) = run(dry, "claude", &["mcp", "remove", "agent-galaxy", "-s", "user"]);
+        v.push(step(h, "dedupe_user_mcp", ok, format!("removed user-scope MCP 'agent-galaxy' (plugin provides it): {d}"), None));
+    }
+    let user_skill = home().join(".claude/skills/agent-galaxy");
+    if user_skill.is_dir() && !user_skill.is_symlink() {
+        let dest = home().join(".Trash").join(format!("agent-galaxy-skill-{}", stamp()));
+        let ok = dry || std::fs::rename(&user_skill, &dest).is_ok();
+        v.push(step(h, "dedupe_user_skill", ok, format!("moved old user skill to {} (plugin provides it)", dest.display()), None));
+    }
+    v
+}
+
+pub fn setup_codex(dry: bool, source: &str) -> Vec<SetupStep> {
+    let h = "codex";
+    let mut v = Vec::new();
+    if which("codex").is_none() {
+        v.push(step(h, "plugin_cli", false, "codex CLI not found", Some(format!("codex plugin marketplace add {source} && codex plugin add agent-galaxy@agent-galaxy"))));
+        return v;
+    }
+    let (_, out) = run(false, "codex", &["plugin", "marketplace", "list"]);
+    let (ok, d) = if out.contains("agent-galaxy") {
+        run(dry, "codex", &["plugin", "marketplace", "upgrade", "agent-galaxy"])
+    } else {
+        run(dry, "codex", &["plugin", "marketplace", "add", source])
+    };
+    v.push(step(h, "plugin_marketplace", ok, d, (!ok).then(|| format!("codex plugin marketplace add {source}"))));
+    let (ok, d) = run(dry, "codex", &["plugin", "add", "agent-galaxy@agent-galaxy"]);
+    v.push(step(h, "plugin_install", ok, d, (!ok).then(|| "codex plugin add agent-galaxy@agent-galaxy".into())));
+    // Make sure the MCP server is visible to `codex mcp list` even if the plugin's server is not listed there.
+    let (_, mcps) = run(false, "codex", &["mcp", "list"]);
+    if !mcps.contains("agent-galaxy") {
+        let bin = mcp_bin();
+        let (ok, d) = run(dry, "codex", &["mcp", "add", "agent-galaxy", "--", &bin, "--allow-control"]);
+        v.push(step(h, "mcp", ok, d, (!ok).then(|| "codex mcp add agent-galaxy -- agent-galaxy-mcp --allow-control".into())));
+    } else {
+        v.push(step(h, "mcp", true, "agent-galaxy listed in `codex mcp list`", None));
+    }
+    v
+}
+
+/// Write the embedded skill to `~/.config/agent-galaxy/skill/agent-galaxy` (shared copy for non-plugin harnesses).
+pub fn write_shared_skill(dry: bool) -> std::io::Result<std::path::PathBuf> {
+    let dir = home().join(".config/agent-galaxy/skill/agent-galaxy");
+    if !dry {
+        for (rel, body) in SKILL_FILES {
+            let p = dir.join(rel);
+            if let Some(parent) = p.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::write(p, body)?;
+        }
+    }
+    Ok(dir)
+}
+
+/// Merge `agent-galaxy` into an Antigravity `mcp_config.json` (keeps every other server; backup first).
+pub fn merge_mcp_config(existing: &str, bin: &str) -> Result<String, String> {
+    let mut v: serde_json::Value = if existing.trim().is_empty() {
+        serde_json::json!({})
+    } else {
+        serde_json::from_str(existing).map_err(|e| format!("mcp_config.json is not JSON: {e}"))?
+    };
+    let obj = v.as_object_mut().ok_or("mcp_config.json is not an object")?;
+    let servers = obj.entry("mcpServers").or_insert_with(|| serde_json::json!({}));
+    let s = servers.as_object_mut().ok_or("mcpServers is not an object")?;
+    s.insert("agent-galaxy".into(), serde_json::json!({ "command": bin, "args": ["--allow-control"] }));
+    serde_json::to_string_pretty(&v).map_err(|e| e.to_string())
+}
+
+pub fn setup_antigravity(dry: bool) -> Vec<SetupStep> {
+    let h = "antigravity";
+    let mut v = Vec::new();
+    let roots: Vec<_> = ["antigravity", "antigravity-ide", "antigravity-cli"]
+        .iter()
+        .map(|n| home().join(".gemini").join(n))
+        .filter(|p| p.is_dir())
+        .collect();
+    if roots.is_empty() {
+        v.push(step(h, "detect", false, "no ~/.gemini/antigravity* folder", Some("install Antigravity, open it once, then run `agent-galaxy setup antigravity`".into())));
+        return v;
+    }
+    let skill = match write_shared_skill(dry) {
+        Ok(p) => p,
+        Err(e) => {
+            v.push(step(h, "skill_copy", false, e.to_string(), None));
+            return v;
+        }
+    };
+    let bin = mcp_bin();
+    for root in roots {
+        let name = root.file_name().and_then(|s| s.to_str()).unwrap_or("antigravity").to_string();
+        let cfg = root.join("mcp_config.json");
+        let existing = std::fs::read_to_string(&cfg).unwrap_or_default();
+        match merge_mcp_config(&existing, &bin) {
+            Ok(merged) => {
+                let ok = dry || {
+                    let backup = root.join(format!("mcp_config.json.bak-agent-galaxy-{}", stamp()));
+                    (existing.is_empty() || std::fs::write(&backup, &existing).is_ok()) && std::fs::write(&cfg, merged).is_ok()
+                };
+                v.push(step(h, &format!("mcp:{name}"), ok, format!("{} (backup kept next to it)", cfg.display()), None));
+            }
+            Err(e) => v.push(step(h, &format!("mcp:{name}"), false, e, Some(format!("fix {} by hand, then rerun", cfg.display())))),
+        }
+        let link = root.join("skills").join("agent-galaxy");
+        let ok = dry || {
+            let _ = std::fs::create_dir_all(root.join("skills"));
+            if link.is_symlink() || link.is_file() {
+                let _ = std::fs::remove_file(&link);
+            } else if link.is_dir() {
+                let _ = std::fs::rename(&link, home().join(".Trash").join(format!("{name}-agent-galaxy-skill-{}", stamp())));
+            }
+            #[cfg(unix)]
+            {
+                std::os::unix::fs::symlink(&skill, &link).is_ok()
+            }
+            #[cfg(not(unix))]
+            {
+                false
+            }
+        };
+        v.push(step(h, &format!("skill:{name}"), ok, format!("{} -> {}", link.display(), skill.display()), None));
+    }
+    v
+}
+
+/// Run the harness setups for `target` (claude | codex | antigravity | all).
+pub fn setup_harness(target: &str, dry: bool) -> Result<Vec<SetupStep>, String> {
+    let source = std::env::var(MARKETPLACE_ENV).unwrap_or_else(|_| DEFAULT_MARKETPLACE.to_string());
+    let mut steps = check_common(dry);
+    match target {
+        "claude" => steps.extend(setup_claude(dry, &source)),
+        "codex" => steps.extend(setup_codex(dry, &source)),
+        "antigravity" => steps.extend(setup_antigravity(dry)),
+        "all" => {
+            steps.extend(setup_claude(dry, &source));
+            steps.extend(setup_codex(dry, &source));
+            steps.extend(setup_antigravity(dry));
+        }
+        other => return Err(format!("unknown setup target {other:?} (phone | claude | codex | antigravity | all)")),
+    }
+    Ok(steps)
+}
+
+#[cfg(test)]
+mod harness_tests {
+    use super::*;
+
+    #[test]
+    fn merge_keeps_other_servers() {
+        let merged = merge_mcp_config(r#"{"mcpServers":{"mcp-search":{"command":"node"}}}"#, "/x/agent-galaxy-mcp").unwrap();
+        let v: serde_json::Value = serde_json::from_str(&merged).unwrap();
+        assert_eq!(v["mcpServers"]["mcp-search"]["command"], "node");
+        assert_eq!(v["mcpServers"]["agent-galaxy"]["args"][0], "--allow-control");
+        assert!(merge_mcp_config("", "b").unwrap().contains("agent-galaxy"));
+        assert!(merge_mcp_config("not json", "b").is_err());
+    }
+
+    #[test]
+    fn embedded_skill_is_complete() {
+        assert!(SKILL_FILES.iter().any(|(p, b)| *p == "SKILL.md" && b.contains("name: agent-galaxy")));
+        assert!(SKILL_FILES.iter().any(|(p, _)| *p == "references/apps.md"));
+    }
+
+    #[test]
+    fn setup_phone_skip() {
+        // `setup <harness> --no-phone` never touches the phone: the dry-run plan has no phone step.
+        let steps = setup_harness("antigravity", true).unwrap();
+        assert!(steps.iter().all(|s| s.harness != "phone"));
+        assert!(setup_harness("nope", true).is_err());
+    }
+}

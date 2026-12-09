@@ -1957,9 +1957,43 @@ async fn setup_phone_cmd(client: &Arc<AndroidClient>) -> CoreResult<Value> {
     Ok(json!({ "ok": true, "transport": transport }))
 }
 
-/// Agent harness wiring (claude | codex | antigravity | all) — filled in by milestone 3.
-async fn setup_harness_cmd(_client: &Arc<AndroidClient>, target: &str, _no_phone: bool, _dry_run: bool) -> CoreResult<Value> {
-    Err(CoreError::coded("NOT_IMPLEMENTED", format!("setup {target}: harness wiring is not implemented yet")))
+/// Agent harness wiring (claude | codex | antigravity | all), then the phone unless `--no-phone`.
+async fn setup_harness_cmd(client: &Arc<AndroidClient>, target: &str, no_phone: bool, dry_run: bool) -> CoreResult<Value> {
+    use std::io::IsTerminal;
+    let target = target.to_string();
+    let mut steps = tokio::task::spawn_blocking(move || agent_galaxy_core::setup::setup_harness(&target, dry_run))
+        .await
+        .map_err(|e| CoreError::coded("SETUP_FAILED", e.to_string()))?
+        .map_err(|e| CoreError::coded("INVALID_PARAMS", e))?;
+    let mut phone = Value::Null;
+    if !no_phone {
+        let r = client.ready(None, false).await.unwrap_or_else(|e| json!({ "ready": false, "error": e.to_string() }));
+        let no_device = r["blockers"].as_array().map(|b| b.iter().any(|x| x["code"] == "NO_DEVICE")).unwrap_or(true);
+        if no_device && std::io::stdin().is_terminal() && !dry_run {
+            phone = setup_phone_cmd(client).await?;
+        } else {
+            phone = r.clone();
+        }
+        steps.push(agent_galaxy_core::setup::SetupStep {
+            harness: "phone".into(),
+            name: "ready".into(),
+            ok: phone["ready"] == true,
+            detail: phone["blockers"].as_array().map(|b| b.iter().filter_map(|x| x["code"].as_str()).collect::<Vec<_>>().join(",")).unwrap_or_default(),
+            fix: (phone["ready"] != true).then(|| "agent-galaxy setup phone".to_string()),
+        });
+    }
+    let mut harnesses: Vec<Value> = Vec::new();
+    for s in &steps {
+        if let Some(h) = harnesses.iter_mut().find(|h| h["harness"] == s.harness.as_str()) {
+            h["ok"] = json!(h["ok"] == true && s.ok);
+        } else {
+            harnesses.push(json!({ "harness": s.harness, "ok": s.ok }));
+        }
+    }
+    let ok = steps.iter().all(|s| s.ok);
+    let fixes: Vec<String> = steps.iter().filter_map(|s| s.fix.clone()).collect();
+    Ok(json!({ "ok": ok, "dry_run": dry_run, "harnesses": harnesses, "steps": steps, "fix": fixes,
+               "next": if ok { "새 세션을 열면 스킬·MCP가 잡힙니다. 작업 전 `agent-galaxy ready`." } else { "fix 목록을 실행한 뒤 다시 `agent-galaxy setup`." } }))
 }
 
 /// Short name of the subcommand, for the daemon autostart policy.
