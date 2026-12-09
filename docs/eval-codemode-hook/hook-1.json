@@ -1,0 +1,62 @@
+{
+  "condition": "hook",
+  "i": 1,
+  "wall_s": 314.8,
+  "exit": 0,
+  "tool_calls": 12,
+  "act_calls": 0,
+  "script_calls": 4,
+  "nudges_seen": 0,
+  "used_script": true,
+  "final": "백그라운드에서 돌리던 `youtube-search.js` 예제 파일 찾기가 끝났습니다. 그 사이 스크립트를 직접 짜서 작업을 마쳤기 때문에 결과는 쓰지 않았고, 앞의 보고 내용도 그대로입니다.",
+  "tools": [
+    {
+      "name": "Skill",
+      "kind": "other"
+    },
+    {
+      "name": "Bash",
+      "kind": "other"
+    },
+    {
+      "name": "Bash",
+      "kind": "script"
+    },
+    {
+      "name": "Bash",
+      "kind": "other"
+    },
+    {
+      "name": "Bash",
+      "kind": "script"
+    },
+    {
+      "name": "Bash",
+      "kind": "other"
+    },
+    {
+      "name": "Bash",
+      "kind": "script"
+    },
+    {
+      "name": "Bash",
+      "kind": "other"
+    },
+    {
+      "name": "Bash",
+      "kind": "other"
+    },
+    {
+      "name": "Bash",
+      "kind": "script"
+    },
+    {
+      "name": "Bash",
+      "kind": "other"
+    },
+    {
+      "name": "Read",
+      "kind": "other"
+    }
+  ]
+}

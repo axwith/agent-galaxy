@@ -1,0 +1,70 @@
+{
+  "condition": "nohook",
+  "i": 3,
+  "wall_s": 149.4,
+  "exit": 0,
+  "tool_calls": 14,
+  "act_calls": 0,
+  "script_calls": 7,
+  "nudges_seen": 0,
+  "used_script": true,
+  "final": "광고가 아닌 첫 영상으로 'What is Claude Code?'(앱 화면 표시 제목 \"Claude Code란 무엇인가요?\", @claude 채널, 2:56)를 열었고, 재생 화면이 뜬 것까지 확인했습니다. 근거는 화면 요소에 '동영상 플레이어', '2분 55초 중 0분 0초', '구독', '좋아요 8,676명', '공유'가 보였고 스크린샷에도 이 제목과 조회수 1926만회가 나온 것입니다.\n\n- 검색 결과 맨 위는 ElevenLabs 스폰서 광고였습니다. 스크롤 중간에 Fastcampus 스폰서 광고도 하나 있어서 둘 다 건너뛰었습니다.\n- 광고와 이 영상 사이에 2열로 된 짧은 카드 묶음이 있었는데, 쇼츠 묶음으로 보고 제외했습니다. 일반 목록형 결과 중 첫 번째를 고른 것이라, 쇼츠도 영상으로 친다면 ",
+  "tools": [
+    {
+      "name": "Skill",
+      "kind": "other"
+    },
+    {
+      "name": "Bash",
+      "kind": "other"
+    },
+    {
+      "name": "Bash",
+      "kind": "script"
+    },
+    {
+      "name": "Bash",
+      "kind": "script"
+    },
+    {
+      "name": "Read",
+      "kind": "other"
+    },
+    {
+      "name": "Bash",
+      "kind": "script"
+    },
+    {
+      "name": "Bash",
+      "kind": "script"
+    },
+    {
+      "name": "Bash",
+      "kind": "script"
+    },
+    {
+      "name": "Read",
+      "kind": "other"
+    },
+    {
+      "name": "Bash",
+      "kind": "script"
+    },
+    {
+      "name": "Read",
+      "kind": "other"
+    },
+    {
+      "name": "Read",
+      "kind": "other"
+    },
+    {
+      "name": "Bash",
+      "kind": "script"
+    },
+    {
+      "name": "Read",
+      "kind": "other"
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "nohook": {
+    "n": 3,
+    "median_wall_s": 148.5,
+    "median_tool_calls": 14,
+    "median_act_calls": 0,
+    "runs_using_script": 3
+  },
+  "hook": {
+    "n": 3,
+    "median_wall_s": 312.0,
+    "median_tool_calls": 14,
+    "median_act_calls": 0,
+    "runs_using_script": 3
+  }
+}

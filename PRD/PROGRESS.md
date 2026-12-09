@@ -53,7 +53,8 @@ agent-galaxy를 설치한 사람이 Claude Code·Codex·Antigravity에서 폰 �
 | M3-T4 | 6a90e72·df2578d | harness_tests 3개, AC-01.2(설치 후)·01.3 |
 | M3-T5 | 20751e4 | 이 맥 setup all 적용, AC-01.1·01.4·07.3·07.4·09.2 5/5 |
 | M3-T6 | (이 커밋) | cargo test 전체 통과, AC-01·04·07·11.8 11/11 |
-| M2-T6 | (다음 커밋) | phone_bench control 5 → docs/bench-speed/control.json, AC-10·11.3·11.4·11.7 9/9, 스크립트 탭 대기 끔 후 youtube-search 9.81초(이전 12.67초) |
+| M4-T1·T2 | (다음 커밋) | eval 6회(훅 있음·없음 3회씩) 전부 완료, 권유 0/6·스크립트 사용 6/6, 벽시계 중앙값 312.0초 대 148.5초(훅 미발동이라 훅 탓 근거 없음). summary.json이 AC-08.1 glob에 섞여 KeyError → 요약을 폴더 밖(docs/eval-codemode-hook-summary.json)으로. AC-08 2/2 |
+| M2-T6 | b2d2fdb | phone_bench control 5 → docs/bench-speed/control.json, AC-10·11.3·11.4·11.7 9/9, 스크립트 탭 대기 끔 후 youtube-search 9.81초(이전 12.67초) |
 | M1-T6 | 306f34e | 14:36 잠금 해제 후 마일스톤 1 검증: cargo test 전체 ok, AC 16/16, ready:true(충전 중), youtube-search verified:true 12.67초. 쇼츠는 액티비티가 안 바뀌고 버튼 라벨이 트리에 없어 첫 실행이 verified:false(거짓 실패) → 재생 위치 라벨("N초 중 N")을 증거로 추가 |
 
 ## 마지막 검증 결과

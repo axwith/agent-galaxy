@@ -1,0 +1,82 @@
+{
+  "condition": "nohook",
+  "i": 1,
+  "wall_s": 101.7,
+  "exit": 0,
+  "tool_calls": 17,
+  "act_calls": 2,
+  "script_calls": 4,
+  "nudges_seen": 0,
+  "used_script": true,
+  "final": "광고가 아닌 첫 번째 영상 「Claude Code로 게임 만들고 싶다면 까는 도…」(@beachcomberss)가 열렸습니다. 확인 근거는 탭한 뒤 찍은 스크린샷으로, 쇼츠 재생 화면에 좋아요 452, 댓글 6, 저장, 공유, 리믹스, 구독 버튼과 영상 자막 \"막막해요\"가 보였습니다.\n\n- 검색 결과 맨 위 항목은 \"스폰서 · ElevenLabs\"로 표시된 광고라 건너뛰고, 그다음 영상(비치콤버스, 조회수 1.6만회, 1일 전)을 눌렀습니다.\n- 제목은 화면에서도 \"…\"로 잘려 있어 끝까지는 확인하지 못했습니다.\n- 처음에는 계획대로 스크립트 하나로 돌리려 했지만 막혔습니다. 폰에서 다른 접근성 연결이 이미 화면 읽기를 쓰고 있다는 `UIAUTOMATION_CONFLICT` 오류가 났습니다. 그래서 딥링크로",
+  "tools": [
+    {
+      "name": "Skill",
+      "kind": "other"
+    },
+    {
+      "name": "ToolSearch",
+      "kind": "other"
+    },
+    {
+      "name": "Bash",
+      "kind": "other"
+    },
+    {
+      "name": "mcp__plugin_agent-galaxy_agent-galaxy__android_script",
+      "kind": "script"
+    },
+    {
+      "name": "mcp__plugin_agent-galaxy_agent-galaxy__android_script",
+      "kind": "script"
+    },
+    {
+      "name": "mcp__plugin_agent-galaxy_agent-galaxy__android_script",
+      "kind": "script"
+    },
+    {
+      "name": "mcp__plugin_agent-galaxy_agent-galaxy__android_status",
+      "kind": "other"
+    },
+    {
+      "name": "Bash",
+      "kind": "other"
+    },
+    {
+      "name": "mcp__plugin_agent-galaxy_agent-galaxy__android_script",
+      "kind": "script"
+    },
+    {
+      "name": "Bash",
+      "kind": "other"
+    },
+    {
+      "name": "mcp__plugin_agent-galaxy_agent-galaxy__android_read",
+      "kind": "other"
+    },
+    {
+      "name": "ToolSearch",
+      "kind": "other"
+    },
+    {
+      "name": "mcp__plugin_agent-galaxy_agent-galaxy__android_ready",
+      "kind": "other"
+    },
+    {
+      "name": "mcp__plugin_agent-galaxy_agent-galaxy__android_act",
+      "kind": "act"
+    },
+    {
+      "name": "mcp__plugin_agent-galaxy_agent-galaxy__android_observe",
+      "kind": "other"
+    },
+    {
+      "name": "mcp__plugin_agent-galaxy_agent-galaxy__android_act",
+      "kind": "act"
+    },
+    {
+      "name": "mcp__plugin_agent-galaxy_agent-galaxy__android_observe",
+      "kind": "other"
+    }
+  ]
+}

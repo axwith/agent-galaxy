@@ -1,0 +1,94 @@
+{
+  "condition": "hook",
+  "i": 2,
+  "wall_s": 193.8,
+  "exit": 0,
+  "tool_calls": 20,
+  "act_calls": 0,
+  "script_calls": 8,
+  "nudges_seen": 0,
+  "used_script": true,
+  "final": "영상이 열렸습니다. 제목은 「Claude Code로 게임 만들고 싶다면 까는 도…」(@beachcomberss, 쇼츠, 끝부분은 화면에서 잘려 있음)이고, 근거는 접근성 트리의 재생 위치 라벨 \"1분 23초 중 0분 42초\"와 스크린샷에 보이는 쇼츠 플레이어의 좋아요 454·댓글 6·공유·구독 버튼입니다.\n\n- 검색 결과 맨 위는 ElevenLabs의 '스폰서' 광고였습니다. 그래서 그 아래 첫 일반 영상(비치콤버스, 조회수 1.6만회, 1일 전)을 눌렀습니다.\n- 스크립트의 자동 판정은 `verified:false`였습니다. 이 쇼츠는 구독·좋아요 라벨을 접근성 트리에 내보내지 않아 텍스트로는 확인하지 못했습니다. 열림은 위의 재생 위치 라벨과 스크린샷(`/tmp/ag-yt/video2.png`)으로 확인",
+  "tools": [
+    {
+      "name": "Skill",
+      "kind": "other"
+    },
+    {
+      "name": "Bash",
+      "kind": "other"
+    },
+    {
+      "name": "Bash",
+      "kind": "script"
+    },
+    {
+      "name": "Bash",
+      "kind": "other"
+    },
+    {
+      "name": "Bash",
+      "kind": "script"
+    },
+    {
+      "name": "Bash",
+      "kind": "other"
+    },
+    {
+      "name": "Bash",
+      "kind": "script"
+    },
+    {
+      "name": "Bash",
+      "kind": "other"
+    },
+    {
+      "name": "Bash",
+      "kind": "other"
+    },
+    {
+      "name": "ToolSearch",
+      "kind": "other"
+    },
+    {
+      "name": "mcp__plugin_agent-galaxy_agent-galaxy__android_script",
+      "kind": "script"
+    },
+    {
+      "name": "Bash",
+      "kind": "other"
+    },
+    {
+      "name": "Bash",
+      "kind": "other"
+    },
+    {
+      "name": "Bash",
+      "kind": "other"
+    },
+    {
+      "name": "mcp__plugin_agent-galaxy_agent-galaxy__android_script",
+      "kind": "script"
+    },
+    {
+      "name": "mcp__plugin_agent-galaxy_agent-galaxy__android_script",
+      "kind": "script"
+    },
+    {
+      "name": "mcp__plugin_agent-galaxy_agent-galaxy__android_script",
+      "kind": "script"
+    },
+    {
+      "name": "Read",
+      "kind": "other"
+    },
+    {
+      "name": "mcp__plugin_agent-galaxy_agent-galaxy__android_script",
+      "kind": "script"
+    },
+    {
+      "name": "Read",
+      "kind": "other"
+    }
+  ]
+}

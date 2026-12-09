@@ -1,0 +1,70 @@
+{
+  "condition": "hook",
+  "i": 3,
+  "wall_s": 312.0,
+  "exit": 0,
+  "tool_calls": 14,
+  "act_calls": 0,
+  "script_calls": 5,
+  "nudges_seen": 0,
+  "used_script": true,
+  "final": "광고가 아닌 첫 번째 결과는 쇼츠였고, 열렸습니다. 제목은 \"Claude Code로 게임 만들고 싶다면 까는 도 …\"(@beachcomberss, 끝부분은 화면에서 잘림)입니다. 열린 근거는 재생 뒤 스크린샷에 쇼츠 플레이어의 구독 버튼, 좋아요 454, 댓글 6, 저장·공유·리믹스 버튼과 진행 막대가 보인다는 점입니다.\n\n- **검색:** 유튜브 앱에서 'Claude Code' 결과가 떴습니다. 맨 위는 \"스폰서 · Salesforce Korea\" 광고라서 건너뛰고, 그다음 첫 결과(\"게임 하나 만들고 싶었죠?\" 썸네일)를 화면 인식으로 눌렀습니다.\n- **확인 방법:** 다른 프로세스가 폰의 UiAutomation을 계속 잡고 있어서 접근성 트리(`read`)를 쓰지 못했습니다. 그래서 열렸는지는 스크린",
+  "tools": [
+    {
+      "name": "Skill",
+      "kind": "other"
+    },
+    {
+      "name": "Bash",
+      "kind": "other"
+    },
+    {
+      "name": "Bash",
+      "kind": "script"
+    },
+    {
+      "name": "Bash",
+      "kind": "script"
+    },
+    {
+      "name": "Bash",
+      "kind": "other"
+    },
+    {
+      "name": "Bash",
+      "kind": "other"
+    },
+    {
+      "name": "Bash",
+      "kind": "script"
+    },
+    {
+      "name": "Bash",
+      "kind": "other"
+    },
+    {
+      "name": "ToolSearch",
+      "kind": "other"
+    },
+    {
+      "name": "mcp__plugin_agent-galaxy_agent-galaxy__android_ready",
+      "kind": "other"
+    },
+    {
+      "name": "mcp__plugin_agent-galaxy_agent-galaxy__android_script",
+      "kind": "script"
+    },
+    {
+      "name": "Bash",
+      "kind": "script"
+    },
+    {
+      "name": "Read",
+      "kind": "other"
+    },
+    {
+      "name": "Read",
+      "kind": "other"
+    }
+  ]
+}

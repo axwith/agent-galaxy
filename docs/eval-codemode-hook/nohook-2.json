@@ -1,0 +1,70 @@
+{
+  "condition": "nohook",
+  "i": 2,
+  "wall_s": 148.5,
+  "exit": 0,
+  "tool_calls": 14,
+  "act_calls": 0,
+  "script_calls": 4,
+  "nudges_seen": 0,
+  "used_script": true,
+  "final": "광고가 아닌 첫 번째 결과인 쇼츠가 열렸습니다. 제목은 \"Claude Code로 게임 만들고 싶다면 까는 도 ...\"(뒷부분은 화면에서 잘림)이고 채널은 @beachcomberss입니다. 탭한 뒤 찍은 스크린샷에서 쇼츠 재생 화면, 진행 막대, 그리고 구독·좋아요(453)·댓글(6)·저장·공유·리믹스 버튼을 직접 확인했습니다.\n\n- 검색 결과의 첫 항목은 \"스폰서 · 챌린지클래스\" 광고였습니다. 그 아래에 있는 첫 일반 결과(\"게임 하나 만들고 싶었죠?\" 썸네일)를 눌렀는데, 이 결과가 쇼츠라서 일반 영상이 아니라 쇼츠 화면으로 열렸습니다.\n- 도구가 자동으로 확인하지는 못했습니다(`UNVERIFIED_RESULT`). 쇼츠는 같은 화면(`HomeActivity`) 안에서 열려서 화면 전환으로 판단할 수 없",
+  "tools": [
+    {
+      "name": "Skill",
+      "kind": "other"
+    },
+    {
+      "name": "Bash",
+      "kind": "other"
+    },
+    {
+      "name": "ToolSearch",
+      "kind": "other"
+    },
+    {
+      "name": "mcp__plugin_agent-galaxy_agent-galaxy__android_ready",
+      "kind": "other"
+    },
+    {
+      "name": "mcp__plugin_agent-galaxy_agent-galaxy__android_script",
+      "kind": "script"
+    },
+    {
+      "name": "mcp__plugin_agent-galaxy_agent-galaxy__android_script",
+      "kind": "script"
+    },
+    {
+      "name": "ToolSearch",
+      "kind": "other"
+    },
+    {
+      "name": "Bash",
+      "kind": "other"
+    },
+    {
+      "name": "Bash",
+      "kind": "other"
+    },
+    {
+      "name": "mcp__plugin_agent-galaxy_agent-galaxy__android_doctor",
+      "kind": "other"
+    },
+    {
+      "name": "mcp__plugin_agent-galaxy_agent-galaxy__android_script",
+      "kind": "script"
+    },
+    {
+      "name": "mcp__plugin_agent-galaxy_agent-galaxy__android_script",
+      "kind": "script"
+    },
+    {
+      "name": "Read",
+      "kind": "other"
+    },
+    {
+      "name": "Read",
+      "kind": "other"
+    }
+  ]
+}

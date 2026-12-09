@@ -6,7 +6,7 @@
 플러그인(스킬·MCP)·모델·프롬프트·작업 폴더 구조는 같다. 회차마다 폰을 홈 화면으로 돌린다.
 
 usage: python3 scripts/eval_codemode_hook.py [--n 3] [--out docs/eval-codemode-hook] [--model sonnet]
-필요: 폰 잠금 해제·충전, `agent-galaxy ready`가 ready:true. 결과: <out>/<condition>-<i>.json + summary.json
+필요: 폰 잠금 해제·충전, `agent-galaxy ready`가 ready:true. 결과: <out>/<condition>-<i>.json ; summary: <out>-summary.json (kept outside <out>/ so <out>/*.json are runs only)
 """
 import argparse, json, os, subprocess, sys, tempfile, time
 from pathlib import Path
@@ -89,7 +89,7 @@ def main() -> int:
         med = lambda k: sorted(r[k] for r in rs)[len(rs) // 2]
         summ[cond] = {"n": len(rs), "median_wall_s": med("wall_s"), "median_tool_calls": med("tool_calls"),
                       "median_act_calls": med("act_calls"), "runs_using_script": sum(r["used_script"] for r in rs)}
-    (out / "summary.json").write_text(json.dumps(summ, ensure_ascii=False, indent=2))
+    (out.parent / f"{out.name}-summary.json").write_text(json.dumps(summ, ensure_ascii=False, indent=2))
     print(json.dumps(summ, ensure_ascii=False))
     return 0
 
