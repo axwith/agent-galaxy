@@ -9,7 +9,8 @@
 | 키 | `back` · `home` · `key enter` · `key ctrl+a` |
 | 닫기 | `terminate <패키지>` |
 
-- 결과까지 한 번에: `--observe-after` (+ `--som`).
+- 탭은 바뀐 화면을 결과의 `screen`으로 돌려준다(최대 2.5초 변화 대기, `--no-wait`로 끔). 관찰 이미지까지: `--observe-after` (+ `--som`).
+- 글자 입력 결과의 `value_changed:false`·`warning`이면 Enter(`--submit`)는 보내지 않는다(자동 보류).
 - `NO_FOCUSED_FIELD`: 입력창이 포커스되지 않았다 → 입력창을 tap한 뒤 다시.
-- 처음 여는 앱은 팝업(업데이트 알림·권한·약관)이 먼저 뜰 수 있다. "나중에"·"닫기"는 눌러도 되지만 권한 허용·약관 동의는 오너에게 묻는다.
+- 처음 여는 앱은 팝업(업데이트 알림·권한·약관)이 먼저 뜰 수 있다. "나중에"·"닫기"는 눌러도 되지만 권한 허용·약관 동의는 사람에게 묻는다.
 - One UI 설정은 강제 종료해도 마지막 하위 화면이 복원된다 → `launch --uri` 대신 `adb shell am start -W --activity-clear-task -a android.settings.SETTINGS`.
