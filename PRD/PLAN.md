@@ -22,7 +22,7 @@ agent-galaxy를 설치한 사람이 Claude Code·Codex·Antigravity에서 "폰�
 - 검증: VALIDATION.md 마일스톤 1 명령
 
 작업 (상태: `[ ]` 대기 · `[>]` 진행 · `[x]` 완료 · `[!]` 사람 대기)
-- [ ] M1-T1: 완료 기준 명령을 한 번에 돌리는 `PRD/run_acceptance.py`를 만든다
+- [x] M1-T1: 완료 기준 명령을 한 번에 돌리는 `PRD/run_acceptance.py`를 만든다
 - [ ] M1-T2: 폰 연결 상태를 한 번에 보는 `ready` 명령과 스크립트용 `android.ready()`를 만든다
 - [ ] M1-T3: 개발자 옵션부터 무선 페어링까지 하나씩 묻는 `setup phone`을 만든다
 - [ ] M1-T4: `script --file`·`--save`를 추가하고 저장 위치를 `~/.config/agent-galaxy/workflows`로 맞춘다
