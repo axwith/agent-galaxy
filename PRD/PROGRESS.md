@@ -103,6 +103,7 @@ BLOCKED: 남은 작업은 모두 잠금 해제된 폰이 필요하다 (2026-12-0
 - 시도 1: 13:40 agent-galaxy ready → LOCKED·SCREEN_OFF → 폰 없이 되는 작업(M2·M3·M4-T3·T4)을 먼저 진행
 - 시도 2: 14:05 ready → LOCKED·SCREEN_OFF, scripts/eval_codemode_hook.py 실행 → PHONE_NOT_READY로 즉시 멈춤
 - 시도 3: 14:10 ready → LOCKED·SCREEN_OFF (에이전트는 PIN·지문을 대신 넣지 않는다)
+- 재개 확인: /goal 재설정 직후 시스템 시각 14:08 ready → 여전히 LOCKED·SCREEN_OFF·NOT_CHARGING(배터리 82%, wifi 172.30.1.95:5555 연결은 정상). 같은 사유로 계속 멈춤
 - 다음 안전한 선택지:
   1) 폰을 충전기에 꽂고 잠금을 푼 뒤 화면을 켠 채로 두고 /insane-loop로 재개 → M1-T6 → M2-T6(phone_bench control) → M4-T1(python3 scripts/eval_codemode_hook.py --n 3, 약 20~30분) → M4-T2 → M4-T5 → M4-T6
   2) 실기기 항목을 이번 골에서 빼기로 사람이 정하면 PRD 완료 기준(AC-08·AC-10.6)을 고쳐야 한다(사람 결정)
