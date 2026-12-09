@@ -484,6 +484,10 @@ impl AndroidClient {
             }
             let dev_ok = dev.get("ok").and_then(Value::as_bool).unwrap_or(false);
             payload["device"] = dev;
+            // Same item shape as `ready` (required · status · user_action) so agents read one format.
+            if let Ok(r) = self.ready(serial, false).await {
+                payload["readiness"] = json!({ "ready": r["ready"], "items": r["items"], "blockers": r["blockers"], "warnings": r["warnings"] });
+            }
             if !dev_ok {
                 payload["ok"] = Value::Bool(false);
                 payload["error"] = Value::String("DEVICE_DOCTOR_FAILED".into());
