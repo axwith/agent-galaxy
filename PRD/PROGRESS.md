@@ -25,7 +25,7 @@ agent-galaxy를 설치한 사람이 Claude Code·Codex·Antigravity에서 폰 �
 
 ## 현재 마일스톤
 
-마일스톤 3 (M1-T6·M2-T6은 폰 잠금 해제 대기)
+마일스톤 4 (M1-T6·M2-T6은 폰 잠금 해제 대기)
 
 ## 체크포인트 커밋
 
@@ -47,6 +47,12 @@ agent-galaxy를 설치한 사람이 Claude Code·Codex·Antigravity에서 폰 �
 | M2-T5 | e4d75a3 | stale_helper_cleanup, 실기기 고아 helper 정리 |
 | M2-T7·T8 | 3b6e0f1 | daemon_build_stamp_mismatch·daemon_autostart_and_idle_exit, 실기기 자동 기동·이전 빌드 교체 |
 | M2-T9·T10 | 292501a | tap_returns_changed_screen·tap_no_wait_skips_screen, AC-10·11.3·11.4·11.7 8/9(AC-10.6 폰 대기) |
+| M3-T1·T7 | cbbefa4 | AC-02.4·04·11.8 4/4 |
+| M3-T2 | e24ad8d | codemode_nudge --selftest |
+| M3-T3 | e864824 | claude plugin validate 플러그인·마켓 둘 다 통과 |
+| M3-T4 | 6a90e72·df2578d | harness_tests 3개, AC-01.2(설치 후)·01.3 |
+| M3-T5 | 20751e4 | 이 맥 setup all 적용, AC-01.1·01.4·07.3·07.4·09.2 5/5 |
+| M3-T6 | (이 커밋) | cargo test 전체 통과, AC-01·04·07·11.8 11/11 |
 
 ## 마지막 검증 결과
 

@@ -63,7 +63,7 @@ agent-galaxy를 설치한 사람이 Claude Code·Codex·Antigravity에서 "폰�
 - [x] M3-T3: Claude·Codex 플러그인 파일과 저장소 마켓 파일 2종을 만든다
 - [x] M3-T4: 에이전트별로 플러그인 설치·설정 병합·점검을 하는 `setup` 명령을 만든다
 - [x] M3-T5: 이 맥에 `setup all`을 돌리고 기존 스킬·MCP 중복을 정리한다
-- [>] M3-T6: 마일스톤 3 검증을 돌려 결과를 VALIDATION.md 표에 적고 커밋한다
+- [x] M3-T6: 마일스톤 3 검증을 돌려 결과를 VALIDATION.md 표에 적고 커밋한다
 - [x] M3-T7: 스킬 흐름 문서에 세 번 통과 후 저장·개인 정보 비저장 규칙을 넣는다
 
 ## 마일스톤 4: 효과 측정·배포
