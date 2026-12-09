@@ -25,7 +25,7 @@ agent-galaxy를 설치한 사람이 Claude Code·Codex·Antigravity에서 폰 �
 
 ## 현재 마일스톤
 
-마일스톤 2 (마일스톤 1은 실기기 검증 M1-T6만 폰 잠금 해제 대기)
+마일스톤 3 (M1-T6·M2-T6은 폰 잠금 해제 대기)
 
 ## 체크포인트 커밋
 
@@ -41,6 +41,12 @@ agent-galaxy를 설치한 사람이 Claude Code·Codex·Antigravity에서 폰 �
 | M1-T5 | f61e1ee | unverified_result_warning, AC-06 2/2 |
 | M1-T8 | 8c7a41d | doctor --device readiness 항목 실기기 출력 |
 | M1-T9 | 09d00c2 | type_reports_value_change (실기기 입력은 잠금으로 미실시) |
+| M2-T2 | 1fa2761 | grounding_local_serialized (가짜 서버 최대 동시 1) |
+| M2-T3 | 7238bb9 | observe_capture_tree_parallel, A53 데몬 observe 1.389→0.747초 |
+| M2-T4 | acebbcb | sdk_locate_many, 실기기 잠금 화면 2건 요소 일치 |
+| M2-T5 | e4d75a3 | stale_helper_cleanup, 실기기 고아 helper 정리 |
+| M2-T7·T8 | 3b6e0f1 | daemon_build_stamp_mismatch·daemon_autostart_and_idle_exit, 실기기 자동 기동·이전 빌드 교체 |
+| M2-T9·T10 | 292501a | tap_returns_changed_screen·tap_no_wait_skips_screen, AC-10·11.3·11.4·11.7 8/9(AC-10.6 폰 대기) |
 
 ## 마지막 검증 결과
 
