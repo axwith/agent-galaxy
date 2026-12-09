@@ -402,3 +402,60 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), EMBEDDED_HELPER_DEX);
     }
 }
+
+/// Helper processes (`app_process … AgentHelper --socket <name>`) from `ps -A -o PID,ARGS` whose socket has no
+/// Mac-side `adb forward` any more — left behind by a client that died without `quit` (a 22 h-old one held
+/// UiAutomation and made `read` fail with UIAUTOMATION_CONFLICT on the A53, 2026-12-08).
+pub fn orphan_helper_pids(ps_out: &str, forward_list: &str) -> Vec<(u32, String)> {
+    let mut out = Vec::new();
+    for line in ps_out.lines() {
+        let t = line.trim();
+        if !t.contains(HELPER_MAIN_CLASS) || !t.contains("app_process") || t.starts_with("sh ") || t.contains(" sh -c ") {
+            continue;
+        }
+        let mut parts = t.split_whitespace();
+        let Some(pid) = parts.next().and_then(|p| p.parse::<u32>().ok()) else { continue };
+        let Some(sock) = t.split("--socket").nth(1).map(|r| r.trim().split_whitespace().next().unwrap_or("").to_string()) else { continue };
+        if sock.is_empty() {
+            continue;
+        }
+        if !forward_list.contains(&format!("localabstract:{sock}")) {
+            out.push((pid, sock));
+        }
+    }
+    out
+}
+
+/// Kill orphaned helpers on `serial`; returns what was killed.
+pub async fn reap_orphan_helpers(adb: &AdbClient, serial: &str) -> Vec<(u32, String)> {
+    let ps = adb.shell(serial, &["ps", "-A", "-o", "PID,ARGS"], Duration::from_secs(5)).await.unwrap_or_default();
+    let fw = match adb.run_bytes(&["forward", "--list"], Duration::from_secs(5)).await {
+        Ok((out, _, 0)) => String::from_utf8_lossy(&out).to_string(),
+        _ => return Vec::new(), // cannot tell live from dead: do nothing
+    };
+    let victims = orphan_helper_pids(&ps, &fw);
+    for (pid, _) in &victims {
+        let p = pid.to_string();
+        let _ = adb.shell(serial, &["kill", &p], Duration::from_secs(3)).await;
+    }
+    victims
+}
+
+#[cfg(test)]
+mod reap_tests {
+    use super::*;
+
+    #[test]
+    fn stale_helper_cleanup() {
+        let ps = "  PID ARGS\n\
+            20433 sh -c CLASSPATH=/data/local/tmp/agent-android-helper.dex app_process / dev.agentandroid.helper.AgentHelper --socket agent_galaxy_helper_live1\n\
+            20435 app_process / dev.agentandroid.helper.AgentHelper --socket agent_galaxy_helper_live1\n\
+            9001 app_process / dev.agentandroid.helper.AgentHelper --socket agent_galaxy_helper_dead22h\n\
+            777 com.android.systemui\n";
+        let fw = "172.30.1.95:5555 tcp:51234 localabstract:agent_galaxy_helper_live1\n";
+        let v = orphan_helper_pids(ps, fw);
+        assert_eq!(v, vec![(9001, "agent_galaxy_helper_dead22h".to_string())]);
+        assert!(orphan_helper_pids(ps, "x tcp:1 localabstract:agent_galaxy_helper_live1\nx tcp:2 localabstract:agent_galaxy_helper_dead22h").is_empty());
+    }
+}
+

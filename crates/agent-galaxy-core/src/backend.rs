@@ -532,6 +532,22 @@ impl AndroidBackend for AdbBackend {
                 }
                 Err(err) if err.code() == "UIAUTOMATION_CONFLICT" => {
                     helper.close().await;
+                    // An orphaned helper of ours may hold UiAutomation: reap it and retry once.
+                    let reaped = agent_galaxy_protocol::helper_dex::reap_orphan_helpers(&self.adb, &target).await;
+                    if !reaped.is_empty() {
+                        if let Ok(nodes) = helper.dump_ax(interactive_only, include_empty, dur).await {
+                            if !nodes.is_empty() {
+                                return Ok(AxDumpResult {
+                                    nodes,
+                                    source: "helper_dex".into(),
+                                    raw_xml: None,
+                                    foreground_package: foreground.primary_package,
+                                    flag_secure: secure_state.flag_secure,
+                                });
+                            }
+                        }
+                        helper.close().await;
+                    }
                     let owner = self.detect_uiautomation_conflict(&target).await;
                     let label = if owner.active {
                         owner.label().to_string()

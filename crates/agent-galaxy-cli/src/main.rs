@@ -723,6 +723,10 @@ async fn run_cli(cli: Cli) -> i32 {
             "start" => {
                 let client = build_client(&cli, &rt_dir);
                 client.mark_resident();
+                // A fresh daemon owns no helpers yet: clear helpers left by a client that died without `quit`.
+                if !cli.mock {
+                    client.reap_orphan_helpers(cli.serial.as_deref()).await;
+                }
                 let disp: Arc<dyn RpcDispatcher> = client.clone();
                 if let Err(err) = serve_ipc(ep.clone(), disp).await {
                     Err(err)

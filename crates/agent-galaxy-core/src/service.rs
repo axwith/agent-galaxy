@@ -307,6 +307,14 @@ impl AndroidClient {
         *self.remote.lock().unwrap() = endpoint;
     }
 
+    /// Kill phone-side helper processes whose Mac-side forward is gone (see helper_dex::orphan_helper_pids).
+    pub async fn reap_orphan_helpers(&self, serial: Option<&str>) -> Value {
+        let Some(adb) = self.backend.adb_client() else { return json!({ "reaped": [] }) };
+        let Ok(target) = adb.resolve_serial(self.eff_serial(serial)).await else { return json!({ "reaped": [] }) };
+        let v = agent_galaxy_protocol::helper_dex::reap_orphan_helpers(adb, &target).await;
+        json!({ "reaped": v.iter().map(|(p, s)| json!({ "pid": p, "socket": s })).collect::<Vec<_>>() })
+    }
+
     /// This process is a long-lived daemon or MCP server (helper session stays warm).
     pub fn mark_resident(&self) {
         self.resident.store(true, std::sync::atomic::Ordering::Relaxed);
