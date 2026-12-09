@@ -25,7 +25,7 @@ agent-galaxy를 설치한 사람이 Claude Code·Codex·Antigravity에서 폰 �
 
 ## 현재 마일스톤
 
-마일스톤 4 (M1-T6·M2-T6은 폰 잠금 해제 대기)
+완료 — 모든 마일스톤 [x], 증인 ACCEPT (2026-12-09)
 
 ## 체크포인트 커밋
 
@@ -53,7 +53,8 @@ agent-galaxy를 설치한 사람이 Claude Code·Codex·Antigravity에서 폰 �
 | M3-T4 | 6a90e72·df2578d | harness_tests 3개, AC-01.2(설치 후)·01.3 |
 | M3-T5 | 20751e4 | 이 맥 setup all 적용, AC-01.1·01.4·07.3·07.4·09.2 5/5 |
 | M3-T6 | (이 커밋) | cargo test 전체 통과, AC-01·04·07·11.8 11/11 |
-| M4-T5 | (다음 커밋) | 15:05~15:06 필수 검증 4/4: cargo test exit 0(FAILED 0), build exit 0, run_acceptance 40/40 exit 0, check_consistency OK exit 0 |
+| M4-T6 | (이 커밋) | 증인 3회차 ACCEPT — `python3 PRD/verify_witness.py … --work HEAD` exit 0, 1406eb9, checks 41/41·critical 0·unknown 0 (minor 26: seed에서도 통과하는 검사 — 대부분 새 시험 이름이 seed에 없어 cargo test 필터가 0건으로 통과) |
+| M4-T5 | 1cc8922 | 15:05~15:06 필수 검증 4/4: cargo test exit 0(FAILED 0), build exit 0, run_acceptance 40/40 exit 0, check_consistency OK exit 0 |
 | M4-T1·T2 | 33785b5 | eval 6회(훅 있음·없음 3회씩) 전부 완료, 권유 0/6·스크립트 사용 6/6, 벽시계 중앙값 312.0초 대 148.5초(훅 미발동이라 훅 탓 근거 없음). summary.json이 AC-08.1 glob에 섞여 KeyError → 요약을 폴더 밖(docs/eval-codemode-hook-summary.json)으로. AC-08 2/2 |
 | M2-T6 | b2d2fdb | phone_bench control 5 → docs/bench-speed/control.json, AC-10·11.3·11.4·11.7 9/9, 스크립트 탭 대기 끔 후 youtube-search 9.81초(이전 12.67초) |
 | M1-T6 | 306f34e | 14:36 잠금 해제 후 마일스톤 1 검증: cargo test 전체 ok, AC 16/16, ready:true(충전 중), youtube-search verified:true 12.67초. 쇼츠는 액티비티가 안 바뀌고 버튼 라벨이 트리에 없어 첫 실행이 verified:false(거짓 실패) → 재생 위치 라벨("N초 중 N")을 증거로 추가 |
@@ -107,8 +108,10 @@ PLAN.md의 마일스톤 1부터 시작
 - 같은 저장소에서 다른 세션이 `workflows/x_to_docs.py`·`x-search-latest.js`를 고치는 중(미커밋). 경로 지정 커밋만 한다.
 - 막는 가정 없음. 미확인 가정 A-01(claude plugin CLI 자동 설치), A-08(Antigravity 훅 없음)은 실측으로 확인.
 
+해소(2026-12-09 14:36): 오너가 폰 잠금 해제·충전 → 아래 BLOCKED는 끝난 기록이다. 남은 작업 모두 완료, 증인 3회차 ACCEPT.
+
 ```text
-BLOCKED: 남은 작업은 모두 잠금 해제된 폰이 필요하다 (2026-12-09 13:40~14:10 계속 LOCKED·SCREEN_OFF, 충전기 분리)
+(해소됨) BLOCKED: 남은 작업은 모두 잠금 해제된 폰이 필요하다 (2026-12-09 13:40~14:10 계속 LOCKED·SCREEN_OFF, 충전기 분리)
 - 실패한 명령 또는 기준: AC-08.1, AC-08.2 (훅 비교 시험), AC-10.6 (실행 방식 4종 측정), M1-T6 실기기 검증(잠금 해제 ready, youtube-search verified:true)
 - 시도 1: 13:40 agent-galaxy ready → LOCKED·SCREEN_OFF → 폰 없이 되는 작업(M2·M3·M4-T3·T4)을 먼저 진행
 - 시도 2: 14:05 ready → LOCKED·SCREEN_OFF, scripts/eval_codemode_hook.py 실행 → PHONE_NOT_READY로 즉시 멈춤

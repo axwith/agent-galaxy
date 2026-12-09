@@ -1,6 +1,6 @@
 # insane-loop 저널: agent-galaxy 에이전트 하네스
 
-- status: gate_pending
+- status: done
 - dod: VALIDATION 전체 통과 + blocking 가정 0
 - prd: PRD/01_PRD.md / validation: PRD/VALIDATION.md
 - reviewer: self + codex (사다리2단)
@@ -24,3 +24,10 @@
 - 사다리 단계: 3 (구조적 막힘: 폰 잠김·화면 꺼짐·충전 안 함이 30분 넘게 지속, 에이전트가 풀 수 없음) / 리뷰어: self
 - 적용 태스크: M1-T1~T5·T7~T10, M2-T1~T5·T7~T10, M3 전부, M4-T3·T4 완료(커밋 5d0663f…4382061, main·rust 푸시, 이 맥 Claude·Codex 플러그인 GitHub 마켓 설치, Antigravity 3곳 설정). iphone-cli 차용 8개 반영.
 - 판정: gate_pending: 폰을 충전기에 꽂고 잠금을 풀어 화면을 켜 두면 남은 실기기 작업(M1-T6, M2-T6, M4-T1·T2, M4-T5·T6)을 이어서 할까요? 아니면 실기기 항목을 이번 골에서 뺄까요?
+
+## 회차 2 — 2026-12-09
+- 재진입: 오너가 폰 잠금 해제·충전 → gate 해소
+- 검증: 필수 4/4 (cargo test exit 0, build exit 0, run_acceptance 40/40, check_consistency OK)
+- 적용 태스크: M1-T6(쇼츠 재생 판정 보강), M2-T6(실행 방식 4종 + no-wait, 스크립트 SDK 탭 대기 기본 끔), M4-T1·T2(훅 비교 6회: 권유 0/6·스크립트 6/6), M4-T5, M4-T6
+- 증인: 1회차 REJECT(소켓 경로 길이·격리 HOME 설치 전제) → 2회차 REJECT(MCP 실행 파일 누락) → 3회차 ACCEPT (1406eb9, 41/41, critical 0, unknown 0)
+- 판정: done
