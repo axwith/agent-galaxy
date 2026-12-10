@@ -47,3 +47,14 @@
 - 설정 검색 화면은 다른 패키지(`com.android.settings.intelligence`)다.
 - 화면 바로 가기 인텐트가 가장 빠르다(예: `android.settings.DISPLAY_SETTINGS`).
 - 성공 신호: `read`의 `foreground_package`와 화면 제목 라벨.
+
+## Google Flow (이미지·영상 생성) — 폰 크롬
+
+- 실측: 2026-12-09, 갤럭시 A53 · 크롬, 로그인된 Google 계정(사람이 미리 로그인)
+- 주소 `https://labs.google/fx/tools/flow` → `flow.google.com`으로 넘어간다. 쿠키 창은 동의하지 말고 '나중에', 새 모델 소개 창은 '시작하기'로 닫는다. '새 프로젝트'를 누르면 `flow.google.com/project/<id>`가 열린다.
+- 입력창은 `contenteditable`(자리표시 "무엇을 만들고 싶으신가요?"). 글자는 개발자 도구 연결로 `document.execCommand('insertText')`로 넣어도 되지만, **생성 버튼(→)은 페이지 안 click()으로는 안 눌린다 — 폰에서 실제로 탭**한다. 버튼 위치는 `getBoundingClientRect()` × `devicePixelRatio`(A53 2.8125) + 상태바·주소창 높이(A53 244px).
+- 모델 칩(예 "Nano Banana 3 · 16:9 · x2")을 누르면 이미지/동영상 전환·비율·개수가 나온다. 이미지 생성 0크레딧(Nano Banana 3, x2, 29초). 동영상(Omni 1.2 Flash, 720p, 8초)은 x1 24크레딧·x2 48크레딧 — **크레딧을 쓰는 작업이니 개수는 x1로 시험**한다. 설정 메뉴는 칩을 한 번 더 눌러 닫는다(Escape로는 안 닫힘).
+- 이미지→영상: 동영상 모드에서 '프레임'을 고르면 입력창에 '시작'·'종료' 칸이 생긴다. '시작'을 누르면 프로젝트 이미지 목록이 열리고 제목으로 고른다.
+- 폰 '뒤로' 키로 키보드를 닫으려 하면 Flow 첫 화면으로 빠진다. 키보드는 그대로 두거나 프로젝트 주소를 다시 연다.
+- 성공 신호: 이미지 = 새 `<img>`(가로 256px 이상) 2장. 영상 = 목록에 `play_circle` 아이콘 카드가 새로 생김(목록에는 `<video>`가 없다). 카드를 열고 재생하면 `<video>`가 `duration≈8`, `currentTime`이 늘어난다. 진행률 `NN%`는 생성 중에만 보인다.
+- 이 작업은 크롬 웹 DOM을 읽어야 해서 JS SDK만으로는 못 짠다 — 파이썬 + 개발자 도구 연결(`workflows/x_to_docs.py`와 같은 방식).

@@ -300,7 +300,7 @@ pub struct RecordParams {
     pub session_key: Option<String>,
 }
 
-pub const CODE_MODE_INSTRUCTIONS: &str = "agent-galaxy controls a real Android phone. CODE MODE FIRST: for any task with 2 or more steps (open app, wait, scroll, tap, verify...), do NOT drive it step by step with act/observe (each round trip adds model latency). Instead: (1) optionally observe once to design, (2) check saved workflows with script{list_only:true}, (3) write the whole flow as one QuickJS script using the android.* SDK (status, read, find, locate, tapFind, tap, type, swipe, openUri, sleep), polling read() for readiness and recording per-step timings, (4) run it with the script tool and read only the returned JSON, (5) on failure fix the failing step and rerun the script. Use single act/observe calls only for one-off actions or inspection. Never set confirm_risky without explicit owner approval.";
+pub const CODE_MODE_INSTRUCTIONS: &str = "agent-galaxy controls a real Android phone. CODE MODE FIRST: for any task with 2 or more steps (open app, wait, scroll, tap, verify...), do NOT drive it step by step with act/observe (each round trip adds model latency). Instead: (1) optionally observe once to design, (2) check saved workflows with script{list_only:true} - run a matching one by name, or open the closest one with script{show} and adapt it as the reference, (3) write the whole flow as one QuickJS script using the android.* SDK (status, read, find, locate, tapFind, tap, type, swipe, openUri, sleep), polling read() for readiness and recording per-step timings, (4) run it with the script tool and read only the returned JSON, (5) on failure fix the failing step and rerun the script; pass save:<name> so the first verified:true run is stored in the vault for reuse. Use single act/observe calls only for one-off actions or inspection. Never set confirm_risky without explicit owner approval.";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 pub struct ScriptParams {
@@ -310,7 +310,7 @@ pub struct ScriptParams {
     pub name: Option<String>,
     /// Path to a workflow .js file to run.
     pub file: Option<String>,
-    /// Save `code` (or `file`) into the vault under this name instead of running it.
+    /// Run `code` (or `file`) and save it into the vault under this name if the result is verified:true.
     pub save: Option<String>,
     /// List available scripts only.
     pub list_only: Option<bool>,

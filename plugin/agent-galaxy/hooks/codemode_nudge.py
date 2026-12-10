@@ -20,7 +20,7 @@ MESSAGE = (
     "agent-galaxy: 폰을 한 단계씩 {n}번 연달아 조작했습니다. 단계마다 모델이 생각하면 느려집니다. "
     "남은 단계를 JS 워크플로 하나로 짜서 한 번에 실행하세요 — `agent-galaxy --allow-control script --file <경로>` "
     "(MCP `script`). 시작은 `android.ready({throw:true})`, 결과는 `{ok, verified, evidence, steps}`. "
-    "보관함 확인: `agent-galaxy script --list`. 골격은 agent-galaxy 스킬 references/flow.md."
+    "비슷한 워크플로가 있으면 레퍼런스로: `agent-galaxy script --list` → `--show <이름>`으로 꺼내 고쳐 쓰고, `--save <이름>`을 붙여 돌리면 verified:true일 때 보관함에 저장된다. 절차는 agent-galaxy 스킬 references/flow.md."
 )
 
 

@@ -53,7 +53,11 @@ agent-galaxy --allow-control script --code "$(cat workflows/youtube-search.js)" 
 
 SDK(`android.*`): `status` `read` `find` `observe` `screenshot` `locate` `tapFind` `tap` `type` `swipe` `scroll` `key` `back` `home` `launch` `openUri` `sleep` `log`, 인자는 `args`.
 
-예제 [`workflows/`](workflows): 유튜브 검색·재생(`youtube-search.js`), X 검색 글 수집(`x-search-latest.js`), X 글 → 구글 문서 저장 → 폰에서 열기(`x_to_docs.py`, 크롬 개발자 도구 연결로 페이지를 직접 읽음).
+**내장 워크플로** — 실제 갤럭시에서 `verified:true`를 확인한 8개가 실행 파일에 들어 있어 `script --list`에 바로 보이고 `--name`으로 실행됩니다: `youtube-search`, `chrome-search`, `playstore-search`, `open-app`, `settings-battery`, `settings-android-version`, `stopwatch`, `clock-world-list`. 에이전트는 새 작업을 짤 때 가장 비슷한 것을 `script --show <이름>`으로 꺼내 고쳐 씁니다.
+
+**보관함** — `script --file my.js --save my-flow`로 돌리면 결과가 `verified:true`일 때만 `~/.config/agent-galaxy/workflows/`에 저장되고, 이후 `--name`으로 돌릴 때마다 통과·실패 횟수가 목록에 쌓입니다.
+
+예제 [`workflows/`](workflows): 위 8개의 원본과, X 글 → 구글 문서 저장 → 폰에서 열기(`x_to_docs.py`, 크롬 개발자 도구 연결로 페이지를 직접 읽음).
 
 ## 안전장치
 

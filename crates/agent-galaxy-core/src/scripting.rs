@@ -19,10 +19,41 @@ pub struct SavedScript {
     pub description: String,
     pub source: String,
     pub builtin: bool,
+    /// Pass/fail record on this machine (`<vault>/<name>.stats.json`), absent until the workflow has run by name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stats: Option<ScriptStats>,
 }
+
+/// Workflows that were verified on a real phone and ship inside the binary, so every install can run them by
+/// name and agents can read them (`script --show`) as references when writing a new flow.
+/// Each one passed `verified:true` on a Galaxy A53 (Android 16 / One UI 8) on 2026-12-11.
+const EMBEDDED_WORKFLOWS: &[(&str, &str)] = &[
+    ("youtube-search", include_str!("../../../workflows/youtube-search.js")),
+    ("chrome-search", include_str!("../../../workflows/chrome-search.js")),
+    ("playstore-search", include_str!("../../../workflows/playstore-search.js")),
+    ("open-app", include_str!("../../../workflows/open-app.js")),
+    ("settings-battery", include_str!("../../../workflows/settings-battery.js")),
+    ("settings-android-version", include_str!("../../../workflows/settings-android-version.js")),
+    ("stopwatch", include_str!("../../../workflows/stopwatch.js")),
+    ("clock-world-list", include_str!("../../../workflows/clock-world-list.js")),
+];
 
 /// Built-in saved scripts shipped inside the binary.
 pub fn builtin_scripts() -> Vec<SavedScript> {
+    let mut v = builtin_basics();
+    for (name, src) in EMBEDDED_WORKFLOWS {
+        v.push(SavedScript {
+            name: (*name).into(),
+            description: first_line_description(src, std::path::Path::new(&format!("workflows/{name}.js"))),
+            source: (*src).into(),
+            builtin: true,
+            stats: None,
+        });
+    }
+    v
+}
+
+fn builtin_basics() -> Vec<SavedScript> {
     vec![
         SavedScript {
             name: "device-info".into(),
@@ -34,6 +65,7 @@ const st = android.status();
             .trim()
             .into(),
             builtin: true,
+            stats: None,
         },
         SavedScript {
             name: "screen-summary".into(),
@@ -49,6 +81,7 @@ const labels = (r.elements || [])
             .trim()
             .into(),
             builtin: true,
+            stats: None,
         },
         SavedScript {
             name: "tap-label".into(),
@@ -60,6 +93,7 @@ android.tap({ selector: args.label, observe_after: !!args.observe_after });
             .trim()
             .into(),
             builtin: true,
+            stats: None,
         },
     ]
 }
@@ -105,6 +139,7 @@ fn scripts_in(dir: &std::path::Path) -> Vec<SavedScript> {
                     description: first_line_description(&source, &p),
                     source,
                     builtin: false,
+                    stats: read_stats_in(dir, stem),
                 });
             }
         }
@@ -123,8 +158,9 @@ pub fn list_scripts_in(dirs_in_order: &[std::path::PathBuf]) -> Vec<SavedScript>
             }
         }
     }
-    for b in builtin_scripts() {
+    for mut b in builtin_scripts() {
         if !all.iter().any(|x| x.name.eq_ignore_ascii_case(&b.name)) {
+            b.stats = dirs_in_order.first().and_then(|d| read_stats_in(d, &b.name));
             all.push(b);
         }
     }
@@ -176,6 +212,76 @@ pub fn save_script(name: &str, source: &str) -> CoreResult<std::path::PathBuf> {
     save_script_in(&workflows_dir(), name, source)
 }
 
+/// How a workflow has done on this machine; kept next to the vault file as `<name>.stats.json`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ScriptStats {
+    pub verified_runs: u64,
+    pub failed_runs: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_verified_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_run_at: Option<String>,
+}
+
+fn stats_path(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
+    dir.join(format!("{}.stats.json", name.trim()))
+}
+
+pub fn read_stats_in(dir: &std::path::Path, name: &str) -> Option<ScriptStats> {
+    serde_json::from_str(&std::fs::read_to_string(stats_path(dir, name)).ok()?).ok()
+}
+
+/// Count one run of a named workflow (verified or not).
+pub fn record_run_in(dir: &std::path::Path, name: &str, verified: bool) -> CoreResult<ScriptStats> {
+    let n = name.trim();
+    if n.is_empty() || !n.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err(CoreError::coded("INVALID_PARAMS", format!("workflow name must be letters, digits, - or _ (got {name:?})")));
+    }
+    let mut s = read_stats_in(dir, n).unwrap_or_default();
+    let now = chrono::Local::now().format("%Y-%m-%d %H:%M").to_string();
+    if verified {
+        s.verified_runs += 1;
+        s.last_verified_at = Some(now.clone());
+    } else {
+        s.failed_runs += 1;
+    }
+    s.last_run_at = Some(now);
+    std::fs::create_dir_all(dir)?;
+    std::fs::write(stats_path(dir, n), serde_json::to_string_pretty(&s)?)?;
+    Ok(s)
+}
+
+/// The result object said `verified: true`.
+pub fn result_verified(value: &Value) -> bool {
+    value.get("verified") == Some(&Value::Bool(true))
+}
+
+/// Vault bookkeeping after a run (owner decision 2026-12-11: save on the first verified run).
+/// - `save`: store the source under that name only if this run is verified, and count the run.
+/// - otherwise a run by `name` counts as a pass or a fail for that workflow.
+/// Returns what happened, for the caller to attach to the result as `vault`.
+pub fn vault_after_run_in(
+    dir: &std::path::Path,
+    save: Option<&str>,
+    ran_name: Option<&str>,
+    source: &str,
+    res: &ScriptRunResult,
+) -> Option<Value> {
+    let verified = res.ok && result_verified(&res.value);
+    if let Some(name) = save {
+        if !verified {
+            return Some(serde_json::json!({ "saved": false, "name": name,
+                "reason": "NOT_VERIFIED: only a run that returns verified:true is saved; fix the flow and run again" }));
+        }
+        return Some(match save_script_in(dir, name, source).and_then(|p| Ok((p, record_run_in(dir, name, true)?))) {
+            Ok((path, stats)) => serde_json::json!({ "saved": true, "name": name, "path": path.display().to_string(), "stats": stats }),
+            Err(e) => serde_json::json!({ "saved": false, "name": name, "reason": e.to_string() }),
+        });
+    }
+    let name = ran_name?;
+    record_run_in(dir, name, verified).ok().map(|stats| serde_json::json!({ "name": name, "stats": stats }))
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct ScriptRunOptions {
     pub args: Map<String, Value>,
@@ -194,6 +300,9 @@ pub struct ScriptRunResult {
     /// report success without checking the success signal itself.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
+    /// Vault bookkeeping for this run (saved on first verified run, pass/fail counts) — see `vault_after_run_in`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vault: Option<Value>,
 }
 
 /// Workflows should return `{ ok, verified, evidence, steps }`; flag results that never said whether they checked.
@@ -446,6 +555,7 @@ fn run_script_blocking(
         logs: collected_logs,
         elapsed_ms: started.elapsed().as_millis() as u64,
         warnings,
+        vault: None,
     })
 }
 
@@ -615,6 +725,36 @@ mod tests {
         let ver = run_script(client, "({ ok: true, verified: false, evidence: {} });".into(), opts()).await.unwrap();
         assert!(ver.warnings.is_empty());
         assert!(serde_json::to_value(&ver).unwrap().get("warnings").is_none());
+    }
+
+    #[tokio::test]
+    async fn vault_saves_on_first_verified_run() {
+        let tmp = tempfile::tempdir().unwrap();
+        let vault = tmp.path().join("workflows");
+        let client = Arc::new(AndroidClient::mock(true, false, false, None, Some(tmp.path())));
+        let bad = "// 실패하는 흐름\n({ ok: true, verified: false, evidence: {} });";
+        let r = run_script(client.clone(), bad.into(), opts()).await.unwrap();
+        let v = vault_after_run_in(&vault, Some("flow-a"), None, bad, &r).unwrap();
+        assert_eq!(v["saved"], false, "{v}");
+        assert!(find_script_in(&[vault.clone()], "flow-a").is_none(), "unverified run must not be saved");
+
+        let good = "// 성공하는 흐름\n({ ok: true, verified: true, evidence: { x: 1 } });";
+        let r = run_script(client.clone(), good.into(), opts()).await.unwrap();
+        let v = vault_after_run_in(&vault, Some("flow-a"), None, good, &r).unwrap();
+        assert_eq!(v["saved"], true, "{v}");
+        assert_eq!(v["stats"]["verified_runs"], 1);
+
+        // later runs by name count passes and failures; the list shows them
+        vault_after_run_in(&vault, None, Some("flow-a"), good, &r).unwrap();
+        let fail = run_script(client, bad.into(), opts()).await.unwrap();
+        vault_after_run_in(&vault, None, Some("flow-a"), good, &fail).unwrap();
+        let s = find_script_in(&[vault.clone()], "flow-a").unwrap();
+        assert_eq!(s.description, "성공하는 흐름");
+        let st = s.stats.unwrap();
+        assert_eq!((st.verified_runs, st.failed_runs), (2, 1));
+        assert!(st.last_verified_at.is_some());
+        // shipped reference workflows are listed as built-ins
+        assert!(list_scripts_in(&[vault]).iter().any(|s| s.name == "youtube-search" && s.builtin));
     }
 
     #[tokio::test]

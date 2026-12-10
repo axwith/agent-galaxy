@@ -498,7 +498,7 @@ enum Commands {
         /// Run a workflow file (e.g. workflows/youtube-search.js).
         #[arg(long)]
         file: Option<PathBuf>,
-        /// Save the --code/--file source into the vault (~/.config/agent-galaxy/workflows/<NAME>.js) instead of running it.
+        /// Run --code/--file and, if the result is verified:true, save it into the vault (~/.config/agent-galaxy/workflows/<NAME>.js).
         #[arg(long)]
         save: Option<String>,
         #[arg(long)]
@@ -1574,15 +1574,8 @@ async fn dispatch_command(
                 })?;
                 return Ok(json!({ "ok": true, "script": s }));
             }
-            if let Some(save_name) = save {
-                let src = match (code, file) {
-                    (Some(c), _) => c.clone(),
-                    (None, Some(f)) => agent_galaxy_core::load_script_file(f)?,
-                    _ => return Err(CoreError::coded("INVALID_PARAMS", "--save needs --code or --file.")),
-                };
-                let path = agent_galaxy_core::save_script(save_name, &src)?;
-                return Ok(json!({ "ok": true, "saved": save_name, "path": path.display().to_string(),
-                    "hint": format!("run it with `agent-galaxy --allow-control script --name {save_name}`") }));
+            if save.is_some() && code.is_none() && file.is_none() {
+                return Err(CoreError::coded("INVALID_PARAMS", "--save needs --code or --file (it runs them and saves on verified:true)."));
             }
             let src = if let Some(c) = code {
                 c.clone()
@@ -1604,9 +1597,9 @@ async fn dispatch_command(
                 Some(a) => serde_json::from_str(a)?,
                 None => Map::new(),
             };
-            let res = run_script(
+            let mut res = run_script(
                 client,
-                src,
+                src.clone(),
                 ScriptRunOptions {
                     args: parsed_args,
                     timeout_s: Some(*timeout),
@@ -1615,6 +1608,9 @@ async fn dispatch_command(
                 },
             )
             .await?;
+            let ran_name = if code.is_none() && file.is_none() { name.as_deref() } else { None };
+            res.vault = agent_galaxy_core::vault_after_run_in(
+                &agent_galaxy_core::workflows_dir(), save.as_deref(), ran_name, &src, &res);
             Ok(serde_json::to_value(res)?)
         }
         Commands::PairWifi {

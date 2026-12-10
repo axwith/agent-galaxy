@@ -625,17 +625,12 @@ impl McpServer {
                     })?;
                     return Ok((json!({ "ok": true, "script": s }), None));
                 }
-                if let Some(ref save_name) = p.save {
-                    let src = match (&p.code, &p.file) {
-                        (Some(c), _) => c.clone(),
-                        (None, Some(f)) => agent_galaxy_core::load_script_file(std::path::Path::new(f))?,
-                        _ => return Err(CoreError::coded("INVALID_PARAMS", "`save` needs `code` or `file`.")),
-                    };
-                    let path = agent_galaxy_core::save_script(save_name, &src)?;
-                    return Ok((json!({ "ok": true, "saved": save_name, "path": path.display().to_string() }), None));
+                if p.save.is_some() && p.code.is_none() && p.file.is_none() {
+                    return Err(CoreError::coded("INVALID_PARAMS", "`save` needs `code` or `file` (they run, and are saved on verified:true)."));
                 }
-                let src = if let Some(code) = p.code {
-                    code
+                let ran_name = if p.code.is_none() && p.file.is_none() { p.name.clone() } else { None };
+                let src = if let Some(ref code) = p.code {
+                    code.clone()
                 } else if let Some(ref f) = p.file {
                     agent_galaxy_core::load_script_file(std::path::Path::new(f))?
                 } else if let Some(ref name) = p.name {
@@ -653,9 +648,9 @@ impl McpServer {
                         "script requires `code`, `file` or `name`.",
                     ));
                 };
-                let res = run_script(
+                let mut res = run_script(
                     Arc::clone(&self.client),
-                    src,
+                    src.clone(),
                     ScriptRunOptions {
                         args: p.args.unwrap_or_default(),
                         timeout_s: p.timeout_s,
@@ -664,6 +659,8 @@ impl McpServer {
                     },
                 )
                 .await?;
+                res.vault = agent_galaxy_core::vault_after_run_in(
+                    &agent_galaxy_core::workflows_dir(), p.save.as_deref(), ran_name.as_deref(), &src, &res);
                 Ok((serde_json::to_value(res)?, None))
             }
             "dnd" => {
