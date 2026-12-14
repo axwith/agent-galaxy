@@ -282,6 +282,56 @@ pub fn vault_after_run_in(
     record_run_in(dir, name, verified).ok().map(|stats| serde_json::json!({ "name": name, "stats": stats }))
 }
 
+/// Cache key for `tapFind`: instruction + foreground package + screen layout. Digits are dropped from labels so
+/// changing numbers (a running stopwatch, a clock) do not break the match; any other label or bound change does.
+pub fn layout_key(instruction: &str, read: &Value) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    read.get("foreground_package").and_then(Value::as_str).unwrap_or("").hash(&mut h);
+    for e in read.get("elements").and_then(Value::as_array).into_iter().flatten() {
+        let label: String = e.get("label").and_then(Value::as_str).unwrap_or("").chars().filter(|c| !c.is_ascii_digit()).collect();
+        label.hash(&mut h);
+        if let Some(b) = e.get("bounds") {
+            for k in ["x", "y", "width", "height"] {
+                b.get(k).and_then(Value::as_i64).unwrap_or(-1).hash(&mut h);
+            }
+        }
+    }
+    format!("{}|{:016x}", instruction.trim(), h.finish())
+}
+
+fn tapfind_cache_path(rt: &std::path::Path) -> std::path::PathBuf {
+    rt.join("tapfind-cache.json")
+}
+
+pub fn tapfind_cache_get(rt: &std::path::Path, key: &str) -> Option<Value> {
+    let m: Map<String, Value> = serde_json::from_str(&std::fs::read_to_string(tapfind_cache_path(rt)).ok()?).ok()?;
+    let v = m.get(key)?;
+    (v.get("x")?.is_number() && v.get("y")?.is_number()).then(|| v.clone())
+}
+
+pub fn tapfind_cache_remove(rt: &std::path::Path, key: &str) {
+    let p = tapfind_cache_path(rt);
+    let mut m: Map<String, Value> = std::fs::read_to_string(&p).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    if m.remove(key).is_some() {
+        let _ = std::fs::write(&p, serde_json::to_string(&m).unwrap_or_default());
+    }
+}
+
+pub fn tapfind_cache_put(rt: &std::path::Path, key: &str, loc: &Value) {
+    let p = tapfind_cache_path(rt);
+    let mut m: Map<String, Value> = std::fs::read_to_string(&p).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    if m.len() > 500 {
+        m.clear(); // keep the file small; entries are cheap to rebuild
+    }
+    let mut v = loc.clone();
+    if let Value::Object(o) = &mut v {
+        o.remove("ms");
+    }
+    m.insert(key.to_string(), v);
+    let _ = std::fs::write(&p, serde_json::to_string(&m).unwrap_or_default());
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct ScriptRunOptions {
     pub args: Map<String, Value>,
@@ -425,7 +475,19 @@ fn run_script_blocking(
                     let instr = parsed.get("instruction").and_then(Value::as_str).unwrap_or_default().to_string();
                     let rt = client_cb.runtime_dir().to_path_buf();
                     handle_cb.block_on(async {
-                        let loc = crate::grounding::locate_on_device(&client_cb, None, &rt, &instr).await?;
+                        // Coordinate cache: the same instruction on the same screen layout (package + labels with
+                        // digits stripped + bounds) reuses the point instead of asking the grounding model again.
+                        let use_cache = parsed.get("cache").and_then(Value::as_bool).unwrap_or(true);
+                        let key = if use_cache {
+                            client_cb.read(None, true, false, false, false, Some(1500)).await.ok()
+                                .map(|r| layout_key(&instr, &r))
+                        } else { None };
+                        let cached = key.as_deref().and_then(|k| tapfind_cache_get(&rt, k));
+                        let from_cache = cached.is_some();
+                        let loc = match cached {
+                            Some(v) => v,
+                            None => crate::grounding::locate_on_device(&client_cb, None, &rt, &instr).await?,
+                        };
                         let act = AndroidAction {
                             action: "tap".into(),
                             x: loc["x"].as_f64(),
@@ -438,8 +500,33 @@ fn run_script_blocking(
                             ..Default::default()
                         };
                         let mut res = client_cb.act(&act).await?;
+                        let mut loc = loc;
+                        let mut from_cache = from_cache;
+                        // A remembered point must still work: if the screen layout did not change after the tap,
+                        // forget it, ask the model again and tap the fresh point (2026-12-14: a point found while a
+                        // YouTube PiP window covered the button kept missing).
+                        if let (Some(k), true) = (key.as_deref(), from_cache) {
+                            tokio::time::sleep(std::time::Duration::from_millis(350)).await;
+                            let after = client_cb.read(None, true, false, false, false, Some(1500)).await.ok().map(|r| layout_key(&instr, &r));
+                            if after.as_deref() == Some(k) {
+                                tapfind_cache_remove(&rt, k);
+                                loc = crate::grounding::locate_on_device(&client_cb, None, &rt, &instr).await?;
+                                let retry = AndroidAction {
+                                    x: loc["x"].as_f64(),
+                                    y: loc["y"].as_f64(),
+                                    label: Some(crate::grounding::gate_label(&instr, &loc)),
+                                    ..act.clone()
+                                };
+                                res = client_cb.act(&retry).await?;
+                                from_cache = false;
+                            }
+                        }
+                        if let (Some(k), false) = (key.as_deref(), from_cache) {
+                            tapfind_cache_put(&rt, k, &loc);
+                        }
                         if let Value::Object(m) = &mut res {
                             m.insert("grounding".into(), loc);
+                            m.insert("cached".into(), Value::Bool(from_cache));
                         }
                         Ok::<Value, CoreError>(res)
                     })
@@ -500,6 +587,34 @@ fn run_script_blocking(
             locate(instruction) { return __unwrap(__host_call("locate", JSON.stringify({ instruction }))); },
             // Several targets on ONE screenshot: { results: [{ instruction, x, y, element }] } (cloud: one batched question).
             locateMany(instructions) { return __unwrap(__host_call("locate_many", JSON.stringify({ instructions: instructions || [] }))); },
+            // Wait until an element whose label matches (exact string or RegExp) shows up; returns it or null.
+            waitFor(pattern, opts) {
+              const o = opts || {}, end = Date.now() + (o.timeout_ms || 6000);
+              const m = typeof pattern === "string" ? (l => l === pattern) : (l => pattern.test(l));
+              for (;;) {
+                const r = this.read({ app_only: o.app_only !== false });
+                const el = (r.elements || []).find(e => m(e.label || ""));
+                if (el || Date.now() > end) return el || null;
+                this.sleep(o.interval_ms || 100);
+              }
+            },
+            // Scroll until a matching element is visible; returns it or null.
+            scrollTo(pattern, opts) {
+              const o = opts || {};
+              const m = typeof pattern === "string" ? (l => l === pattern) : (l => pattern.test(l));
+              for (let i = 0; i <= (o.max || 8); i++) {
+                const el = (this.read({ app_only: true }).elements || []).find(e => m(e.label || ""));
+                if (el) return el;
+                if (i < (o.max || 8)) { this.scroll(o.direction || "down"); this.sleep(150); }
+              }
+              return null;
+            },
+            // Tap an element you already read (no second tree read): its bounds centre, label kept for the risky-word gate.
+            tapEl(el, opts) {
+              if (!el || !el.bounds) throw new Error("tapEl needs an element with bounds");
+              const b = el.bounds;
+              return this.act(Object.assign({ action: "tap", x: b.x + b.width / 2, y: b.y + b.height / 2, coord_space: "pixel", label: el.label || "" }, opts || {}));
+            },
             tapFind(instruction, opts) { return __unwrap(__host_call("tap_find", JSON.stringify(Object.assign({ instruction }, opts || {})))); },
             screenshot(path) { return __unwrap(__host_call("observe", JSON.stringify({ elements_mode: "none", output_path: path, prefer_png: true }))); },
             openUri(uri) { return this.act({ action: "launch_app", uri }); },
@@ -516,6 +631,8 @@ fn run_script_blocking(
             home() { return this.act({ action: "home" }); },
             back() { return this.act({ action: "back" }); },
             launch(pkg) { return this.act({ action: "launch_app", package: pkg }); },
+            // Open a Settings sub-screen directly by intent: openSettings("DEVICE_INFO_SETTINGS") (android.settings.* only).
+            openSettings(action) { return this.act({ action: "launch_app", intent_action: String(action || "SETTINGS").indexOf(".") >= 0 ? action : "android.settings." + (action || "SETTINGS") }); },
             sleep(ms) { return __unwrap(__host_call("sleep", JSON.stringify(ms || 100))); },
             log(...parts) { return __unwrap(__host_call("log", JSON.stringify(parts.map(String).join(" ")))); },
         };
@@ -755,6 +872,39 @@ mod tests {
         assert!(st.last_verified_at.is_some());
         // shipped reference workflows are listed as built-ins
         assert!(list_scripts_in(&[vault]).iter().any(|s| s.name == "youtube-search" && s.builtin));
+    }
+
+    #[tokio::test]
+    async fn sdk_speed_helpers_and_intent_gate() {
+        let tmp = tempfile::tempdir().unwrap();
+        let client = Arc::new(AndroidClient::mock(true, false, false, None, Some(tmp.path())));
+        let code = "const s = android.openSettings('DEVICE_INFO_SETTINGS'); android.sleep(80); \
+                    let bad = null; try { android.act({ action: 'launch_app', intent_action: 'android.intent.action.CALL' }); } catch (e) { bad = String(e); } \
+                    const w = android.waitFor(/.^/, { timeout_ms: 200 }); \
+                    ({ intent: s.intent_action, bad, missing: w });";
+        let r = run_script(client, code.into(), opts()).await.unwrap();
+        assert_eq!(r.value["intent"], "android.settings.DEVICE_INFO_SETTINGS", "{:?}", r.value);
+        assert!(r.value["bad"].as_str().unwrap_or("").contains("android.settings"), "non-settings intents are refused: {:?}", r.value);
+        assert!(r.value["missing"].is_null());
+    }
+
+    #[test]
+    fn tapfind_cache_keys_ignore_digits_only() {
+        let tmp = tempfile::tempdir().unwrap();
+        let el = |l: &str| serde_json::json!({ "label": l, "bounds": { "x": 10, "y": 20, "width": 30, "height": 40 } });
+        let a = serde_json::json!({ "foreground_package": "p", "elements": [el("7.56초"), el("시작")] });
+        let b = serde_json::json!({ "foreground_package": "p", "elements": [el("12.01초"), el("시작")] });
+        let c = serde_json::json!({ "foreground_package": "p", "elements": [el("7.56초"), el("다른 버튼")] });
+        assert_eq!(layout_key("시작 버튼", &a), layout_key("시작 버튼", &b), "changing numbers keep the key");
+        assert_ne!(layout_key("시작 버튼", &a), layout_key("시작 버튼", &c), "a different layout misses");
+        assert_ne!(layout_key("시작 버튼", &a), layout_key("중지 버튼", &a), "a different instruction misses");
+        let k = layout_key("시작 버튼", &a);
+        assert!(tapfind_cache_get(tmp.path(), &k).is_none());
+        tapfind_cache_put(tmp.path(), &k, &serde_json::json!({ "x": 5, "y": 6, "ms": 900 }));
+        let v = tapfind_cache_get(tmp.path(), &k).unwrap();
+        assert_eq!((v["x"].as_i64(), v["y"].as_i64(), v.get("ms").is_none()), (Some(5), Some(6), true));
+        tapfind_cache_remove(tmp.path(), &k);
+        assert!(tapfind_cache_get(tmp.path(), &k).is_none(), "a point that stopped working is forgotten");
     }
 
     #[tokio::test]

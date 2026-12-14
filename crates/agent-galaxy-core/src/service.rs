@@ -94,6 +94,9 @@ pub struct AndroidAction {
     pub package: Option<String>,
     pub component: Option<String>,
     pub uri: Option<String>,
+    /// `launch_app` by intent action, e.g. `android.settings.DEVICE_INFO_SETTINGS` — only `android.settings.*`
+    /// (opens a Settings sub-screen directly: ~1.1 s vs ~5 s by tapping through, A53 2026-12-09).
+    pub intent_action: Option<String>,
     #[serde(default)]
     pub kill_existing: bool,
     pub type_method: Option<String>,
@@ -1517,6 +1520,16 @@ impl AndroidClient {
             "rotate" => {
                 let dir = req.direction.as_deref().unwrap_or("portrait");
                 self.backend.rotate_screen(dir, serial_opt).await
+            }
+            "launch_app" if req.intent_action.is_some() => {
+                let a = req.intent_action.as_deref().unwrap_or_default().trim();
+                let ok = a.starts_with("android.settings.") && a.len() > "android.settings.".len()
+                    && a.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_');
+                if !ok {
+                    return Err(CoreError::coded("INVALID_PARAMS",
+                        format!("intent_action must be an android.settings.* action (got {a:?})")));
+                }
+                self.backend.start_intent_action(a, serial_opt).await
             }
             "launch_app" => {
                 self.backend

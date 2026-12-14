@@ -416,6 +416,7 @@ impl McpServer {
                     package: p.package,
                     component: p.component,
                     uri: p.uri,
+                    intent_action: p.intent_action,
                     kill_existing: p.kill_existing.unwrap_or(false),
                     type_method: p.type_method,
                     clear: p.clear.unwrap_or(false),

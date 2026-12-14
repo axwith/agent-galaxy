@@ -184,6 +184,8 @@ pub struct ActParams {
     pub package: Option<String>,
     pub component: Option<String>,
     pub uri: Option<String>,
+    /// launch_app by intent action — only `android.settings.*` (e.g. android.settings.DEVICE_INFO_SETTINGS).
+    pub intent_action: Option<String>,
     pub kill_existing: Option<bool>,
     pub type_method: Option<String>,
     pub clear: Option<bool>,

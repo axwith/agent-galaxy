@@ -13,7 +13,9 @@
 SDK (`android.*`, 모두 동기)
 - 준비: `ready({throw:true, grounding})` — 막히면 사람 할 일과 함께 예외
 - 읽기: `status()`, `read({app_only})` → `{foreground_package, elements[{label,role,bounds,selected}]}`, `find(selector)`, `observe(opts)`, `screenshot(path)`
-- 말로 찾기: `locate(설명)` → `{x,y,element}`, `locateMany([설명,…])` → 한 번 찍은 화면에서 여러 대상, `tapFind(설명, {confirm_risky})`(위험 단어 차단 포함)
+- 기다리기·찾기(빠른 길): `waitFor("정확한 라벨"|/정규식/, {timeout_ms})` → 요소 또는 null, `scrollTo(라벨|/정규식/, {max})` → 내리며 찾은 요소, `tapEl(요소)` → 이미 읽은 요소를 바로 탭(글자 선택자 탭은 내부에서 화면을 한 번 더 읽어 약 0.5초 더 든다). 고정 `sleep` 대신 이걸 쓴다.
+- 설정 하위 화면은 `openSettings("DEVICE_INFO_SETTINGS")`처럼 인텐트로 바로 연다(`android.settings.*`만 허용). 화면을 거쳐 누르는 것보다 4초쯤 빠르다.
+- 말로 찾기: `locate(설명)` → `{x,y,element}`, `locateMany([설명,…])` → 한 번 찍은 화면에서 여러 대상, `tapFind(설명, {confirm_risky, cache})`(위험 단어 차단 포함). `tapFind`는 같은 앱·같은 화면 배치(숫자만 다른 것은 같다고 봄)에서 같은 설명이면 전에 찾은 좌표를 다시 써서 모델을 부르지 않는다(결과 `cached:true`, 끄기 `{cache:false}`). 화면 정보(트리)에 있는 버튼은 `waitFor`+`tapEl`이 가장 빠르니 모델은 트리에 없을 때만 쓴다.
 - 손: `tap("text=\"확인\""|{x,y})`(바뀐 화면을 `screen`으로 돌려줌, `{no_wait:true}`로 끔), `type(text)`(결과에 `value_before`·`value_changed`·`warning`), `swipe("up")`, `scroll(dir)`, `key(k)`, `back()`, `home()`, `launch(pkg)`, `openUri(uri)`
 - 기타: `sleep(ms)`, `log(...)`, `args`, `Date.now()`
 

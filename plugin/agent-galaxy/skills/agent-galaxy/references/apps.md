@@ -45,7 +45,7 @@
 - 실측: 2026-12-07, 갤럭시 A53
 - One UI 설정은 강제 종료해도 마지막 하위 화면이 복원된다 → `adb shell am start -W --activity-clear-task -a android.settings.SETTINGS`.
 - 설정 검색 화면은 다른 패키지(`com.android.settings.intelligence`)다.
-- 화면 바로 가기 인텐트가 가장 빠르다(예: `android.settings.DISPLAY_SETTINGS`).
+- 화면 바로 가기 인텐트가 가장 빠르다(예: `android.settings.DISPLAY_SETTINGS`). 스크립트에서는 `android.openSettings("DEVICE_INFO_SETTINGS")`(2026-12-14 A53: 휴대전화 정보가 바로 열림, `workflows/settings-android-version.js`).
 - 성공 신호: `read`의 `foreground_package`와 화면 제목 라벨.
 
 ## Google Flow (이미지·영상 생성) — 폰 크롬

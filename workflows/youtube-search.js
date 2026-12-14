@@ -1,5 +1,5 @@
 // 유튜브 주제 검색(기간 필터) → 결과 스크롤 → 영상 열기 → 재생 화면 확인
-// @args { query: "Claude Code", period: "week"|"today"|"month"|"", scrolls: 1, pick: "설명", shot: "/path.png"|false }
+// @args { query: "Claude Code", period: "week"|"today"|"month"|"", scrolls: 1, pick: "설명", shot: "/path.png"|false, keep_playing: false }
 // @success 영상 화면으로 바뀜(액티비티 변경 또는 플레이어 버튼) — evidence.activity_before/after, evidence.player_labels
 const t0 = Date.now();
 const steps = [];
@@ -46,6 +46,9 @@ for (let i = 0; i < 15; i++) {
 const verified = after.primary_package === "com.google.android.youtube" &&
   (labels.length > 0 || (!!after.primary_activity && after.primary_activity !== before.primary_activity));
 mark("player_check", { verified });
+// 재생 화면을 연 채로 두면 다음에 홈으로 나갈 때 화면 속 화면(PiP) 창이 떠서 다른 앱의 버튼을 가린다
+// (2026-12-14 A53: 스톱워치 '계속' 버튼을 덮어 탭이 빗나감) — 확인이 끝나면 일시정지하고 뒤로 가서 플레이어를 접는다(뒤로만 하면 재생이 이어져 홈에서 PiP가 뜬다)
+if (args.keep_playing !== true) { android.key("media_pause"); android.back(); mark("player_closed"); }
 
 ({ ok: true, verified, evidence: { activity_before: before.primary_activity, activity_after: after.primary_activity, player_labels: labels },
    total_s: +((Date.now() - t0) / 1000).toFixed(2), steps });

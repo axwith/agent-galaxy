@@ -145,6 +145,11 @@ pub trait AndroidBackend: Send + Sync {
         serial: Option<&str>,
     ) -> CoreResult<Value>;
     async fn terminate_app(&self, package: &str, serial: Option<&str>) -> CoreResult<Value>;
+    /// `am start -W -a <action>` (caller restricts which actions are allowed).
+    async fn start_intent_action(&self, action: &str, serial: Option<&str>) -> CoreResult<Value> {
+        let _ = (action, serial);
+        Err(CoreError::coded("UNSUPPORTED", "intent actions are not supported by this backend"))
+    }
     async fn get_dnd(&self, serial: Option<&str>) -> CoreResult<Value>;
     async fn set_dnd(&self, mode: &str, serial: Option<&str>) -> CoreResult<Value>;
     async fn get_setting(
@@ -1252,6 +1257,15 @@ impl AndroidBackend for AdbBackend {
         Ok(json!({ "action": "terminate_app", "package": package, "stopped": true }))
     }
 
+    async fn start_intent_action(&self, action: &str, serial: Option<&str>) -> CoreResult<Value> {
+        let target = self.resolve_serial(serial).await?;
+        let out = self.adb.shell(&target, &["am", "start", "-W", "-a", action], Duration::from_secs(12)).await?;
+        if out.contains("Error:") || out.contains("unable to resolve") {
+            return Err(CoreError::coded("INTENT_NOT_RESOLVED", format!("{action}: {}", out.trim())));
+        }
+        Ok(json!({ "action": "launch_app", "launched": "intent", "intent_action": action }))
+    }
+
     async fn get_dnd(&self, serial: Option<&str>) -> CoreResult<Value> {
         let target = self.resolve_serial(serial).await?;
         let zen = self
@@ -1967,6 +1981,10 @@ impl AndroidBackend for MockAndroidBackend {
 
     async fn terminate_app(&self, package: &str, _serial: Option<&str>) -> CoreResult<Value> {
         Ok(json!({ "action": "terminate_app", "package": package, "stopped": true, "mock": true }))
+    }
+
+    async fn start_intent_action(&self, action: &str, _serial: Option<&str>) -> CoreResult<Value> {
+        Ok(json!({ "action": "launch_app", "launched": "intent", "intent_action": action, "mock": true }))
     }
 
     async fn get_dnd(&self, _serial: Option<&str>) -> CoreResult<Value> {
