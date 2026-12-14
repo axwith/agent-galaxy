@@ -464,6 +464,9 @@ enum Commands {
     Pause {
         #[arg(long)]
         reason: Option<String>,
+        /// Emergency stop: also stop screen recording, restore stay-awake, and require a fresh read/observe after resume.
+        #[arg(long)]
+        emergency: bool,
     },
     /// Resume AI control (local operator terminal ONLY; never exposed over MCP).
     Resume,
@@ -817,7 +820,7 @@ async fn run_cli(cli: Cli) -> i32 {
         if is_stateful {
             if daemon_is_alive(&ep).await {
                 let (method, params) = match &cli.command {
-                    Commands::Pause { reason } => ("pause", json!({ "reason": reason })),
+                    Commands::Pause { reason, emergency } => ("pause", json!({ "reason": reason, "emergency": emergency })),
                     Commands::Resume => ("resume", json!({ "operator_cli": true })),
                     Commands::Record {
                         action,
@@ -1517,7 +1520,11 @@ async fn dispatch_command(
                 })
                 .await
         }
-        Commands::Pause { reason } => Ok(client.pause(reason.clone())),
+        Commands::Pause { reason, emergency } => Ok(if *emergency {
+            client.emergency_stop(reason.clone()).await
+        } else {
+            client.pause(reason.clone())
+        }),
         Commands::Resume => client.resume(true),
         Commands::Lock {
             operation,

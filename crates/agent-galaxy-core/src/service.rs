@@ -227,6 +227,10 @@ pub struct AndroidClient {
     /// pays ~1-2 s to push/spawn it again.
     remote: Mutex<Option<PathBuf>>,
     resident: std::sync::atomic::AtomicBool,
+    /// Set when an action ended with `Outcome::Unknown` (it may or may not have reached the phone). Further actions
+    /// are refused until a fresh `read`/`observe`, so a blind retry cannot double-send a tap or text
+    /// (idea from lidge-jun/agent-iphone TaintTracker, MIT OR Apache-2.0).
+    taint: Mutex<Option<String>>,
 }
 
 impl AndroidClient {
@@ -306,6 +310,7 @@ impl AndroidClient {
             prior_zen: Mutex::new(HashMap::new()),
             remote: Mutex::new(None),
             resident: std::sync::atomic::AtomicBool::new(false),
+            taint: Mutex::new(None),
         }
     }
 
@@ -645,6 +650,22 @@ impl AndroidClient {
         include_raw: bool,
         max_elements: Option<usize>,
     ) -> CoreResult<Value> {
+        let r = self.read_unchecked(serial, app_only, interactive_only, include_empty, include_raw, max_elements).await;
+        if r.is_ok() {
+            *self.taint.lock().unwrap() = None;
+        }
+        r
+    }
+
+    async fn read_unchecked(
+        &self,
+        serial: Option<&str>,
+        app_only: bool,
+        interactive_only: bool,
+        include_empty: bool,
+        include_raw: bool,
+        max_elements: Option<usize>,
+    ) -> CoreResult<Value> {
         if let Some(ep) = self.remote_ep() {
             return crate::ipc::call_ipc(
                 &ep,
@@ -738,6 +759,17 @@ impl AndroidClient {
 
     /// Capture screenshot + AX/Vision/OCR elements + optional Cobalt SoM + grid + diff + inline JPEG.
     pub async fn observe(
+        &self,
+        opts: &ObserveOptions,
+    ) -> CoreResult<(Value, Option<InlineImageBlock>)> {
+        let r = self.observe_unchecked(opts).await;
+        if r.is_ok() {
+            *self.taint.lock().unwrap() = None;
+        }
+        r
+    }
+
+    async fn observe_unchecked(
         &self,
         opts: &ObserveOptions,
     ) -> CoreResult<(Value, Option<InlineImageBlock>)> {
@@ -1073,6 +1105,31 @@ impl AndroidClient {
     /// `fill`, `press_key`, `press_button`, `home`, `back`, `rotate`, `launch_app`,
     /// `terminate_app`, `push_file`, `dnd`).
     pub async fn act(&self, req: &AndroidAction) -> CoreResult<Value> {
+        if self.remote_ep().is_none() {
+            if let Some(why) = self.taint.lock().unwrap().clone() {
+                return Err(CoreError::with_details(
+                    "SESSION_TAINTED",
+                    format!("An earlier action ended with an unknown result ({why}); read or observe the screen before acting again so it is not sent twice."),
+                    Some("agent-galaxy read (or observe), check the screen, then act".into()),
+                    json!({ "taint": why }),
+                ));
+            }
+        }
+        let res = self.act_unchecked(req).await;
+        if let Err(e) = &res {
+            if e.outcome() == Outcome::Unknown && self.remote_ep().is_none() {
+                *self.taint.lock().unwrap() = Some(format!("{} → {}", normalize_action_name(&req.action), e.code()));
+            }
+        }
+        res
+    }
+
+    /// Whether a fresh observation is required before the next action (see `taint`).
+    pub fn taint(&self) -> Option<String> {
+        self.taint.lock().unwrap().clone()
+    }
+
+    async fn act_unchecked(&self, req: &AndroidAction) -> CoreResult<Value> {
         if let Some(ep) = self.remote_ep() {
             // Client-side gate first: a CLI call without --allow-control must not mutate even if the daemon allows it.
             let name = normalize_action_name(&req.action);
@@ -1226,6 +1283,20 @@ impl AndroidClient {
             act_name.as_str(),
             "tap" | "double_tap" | "long_press" | "fill"
         ) {
+            // Coordinates from `locate` pinned with its `observation_id`: refuse if another app came to the front
+            // since then (idea from lidge-jun/agent-iphone, MIT OR Apache-2.0 — grounding bound to its snapshot).
+            if req.element_ref.is_none() && req.observation_id.is_some() && req.x.is_some() && req.y.is_some() {
+                let obs_fg = self.last_obs.lock().unwrap().as_ref().and_then(|o| o.foreground_package.clone());
+                if let Some(ref was) = obs_fg {
+                    if !fg_pkgs.is_empty() && !fg_pkgs.iter().any(|p| p == was) && !req.confirm_risky {
+                        return Err(CoreError::policy_with_details(
+                            "STALE_OBSERVATION",
+                            format!("Foreground changed since the point was located ({was} -> {}); locate again.", fg_pkgs.join(",")),
+                            json!({ "observed_foreground": was, "current_foreground": fg_pkgs }),
+                        ));
+                    }
+                }
+            }
             if let Some(ref r) = req.element_ref {
                 // A popup / call screen / other app came to the front after `observe`: the ref now points at
                 // something else (PR #1 by Bongrak). Refuse unless the caller re-observes or confirms.
@@ -1367,6 +1438,15 @@ impl AndroidClient {
         } else {
             None
         };
+        // Dispatch fence (idea from lidge-jun/agent-iphone DispatchFence, MIT OR Apache-2.0): the policy check ran
+        // earlier and pre-tap reads can take a second; re-check pause / emergency stop right before input is sent.
+        if !self.policy.dry_run && self.policy.is_paused() {
+            return Err(CoreError::policy_with_details(
+                "PAUSED_BY_HUMAN",
+                "AI control was paused before this input was sent; nothing was sent.",
+                json!({ "reason": self.policy.pause_reason(), "fence": "pre-dispatch" }),
+            ));
+        }
         let exec_res: CoreResult<Value> = match act_name.as_str() {
             "tap" | "double_tap" | "long_press" => {
                 let (x, y) = resolved_xy.ok_or_else(|| {
@@ -1999,6 +2079,28 @@ impl AndroidClient {
         })
     }
 
+    /// Emergency stop: pause control, stop any screen recording, restore the stay-awake setting and require a
+    /// fresh observation before the next action even after `resume` (lidge-jun/agent-iphone has one command that
+    /// releases input and streams; ours had only `pause`, which blocks the next request but leaves the rest running).
+    pub async fn emergency_stop(&self, reason: Option<String>) -> Value {
+        let why = reason.unwrap_or_else(|| "emergency stop".into());
+        self.policy.pause(Some(why.clone()));
+        *self.taint.lock().unwrap() = Some(format!("emergency stop: {why}"));
+        let rec = self.record("stop", None, None, 0.0, false).await.ok();
+        let keep_awake_was_on = self.keep_awake.is_active();
+        self.restore_keep_awake().await;
+        json!({
+            "ok": true,
+            "outcome": Outcome::Done.as_str(),
+            "paused": true,
+            "emergency": true,
+            "reason": self.policy.pause_reason(),
+            "recording_stopped": rec.is_some(),
+            "keep_awake_restored": keep_awake_was_on,
+            "next": "resume from a local terminal (`agent-galaxy resume`), then read/observe before acting",
+        })
+    }
+
     pub fn resume(&self, operator_cli: bool) -> CoreResult<Value> {
         self.policy.resume(operator_cli)?;
         Ok(json!({
@@ -2567,12 +2669,14 @@ impl RpcDispatcher for AndroidClient {
                 let opts: WaitReadyOptions = serde_json::from_value(params).unwrap_or_default();
                 self.wait_ready(&opts).await
             }
-            "pause" => Ok(self.pause(
-                params
-                    .get("reason")
-                    .and_then(Value::as_str)
-                    .map(ToString::to_string),
-            )),
+            "pause" => {
+                let reason = params.get("reason").and_then(Value::as_str).map(ToString::to_string);
+                if params.get("emergency").and_then(Value::as_bool).unwrap_or(false) {
+                    Ok(self.emergency_stop(reason).await)
+                } else {
+                    Ok(self.pause(reason))
+                }
+            }
             "resume" => {
                 let is_cli = params
                     .get("operator_cli")
@@ -2965,6 +3069,57 @@ impl ChangeWatcher {
         } else {
             WatchStep::Continue
         }
+    }
+}
+
+#[cfg(test)]
+mod safety_tests {
+    use super::*;
+
+    fn client(mock: Arc<MockAndroidBackend>, dir: &std::path::Path) -> AndroidClient {
+        AndroidClient::with_backend(mock, None, true, false, false, None, dir.to_path_buf())
+    }
+    fn tap_at(x: f64, y: f64) -> AndroidAction {
+        AndroidAction { action: "tap".into(), x: Some(x), y: Some(y), coord_space: Some("pixel".into()), no_wait: true, ..Default::default() }
+    }
+
+    #[tokio::test]
+    async fn unknown_result_taints_until_fresh_read() {
+        let tmp = tempfile::tempdir().unwrap();
+        let c = client(Arc::new(MockAndroidBackend::new()), tmp.path());
+        *c.taint.lock().unwrap() = Some("tap → ADB_TIMEOUT".into());
+        let e = c.act(&tap_at(10.0, 10.0)).await.unwrap_err();
+        assert_eq!(e.code(), "SESSION_TAINTED");
+        c.read(None, true, false, false, false, None).await.unwrap();
+        assert!(c.taint().is_none(), "a fresh read clears the taint");
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        c.act(&tap_at(10.0, 10.0)).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn emergency_stop_pauses_and_needs_fresh_observation_after_resume() {
+        let tmp = tempfile::tempdir().unwrap();
+        let c = client(Arc::new(MockAndroidBackend::new()), tmp.path());
+        let v = c.emergency_stop(Some("test".into())).await;
+        assert_eq!((v["paused"].as_bool(), v["emergency"].as_bool()), (Some(true), Some(true)));
+        assert!(c.act(&tap_at(10.0, 10.0)).await.is_err());
+        c.resume(true).unwrap();
+        assert_eq!(c.act(&tap_at(10.0, 10.0)).await.unwrap_err().code(), "SESSION_TAINTED");
+        c.read(None, true, false, false, false, None).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        c.act(&tap_at(10.0, 10.0)).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn located_point_refused_after_foreground_change() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mock = Arc::new(MockAndroidBackend::new());
+        let c = client(mock.clone(), tmp.path());
+        let (obs, _) = c.observe(&ObserveOptions { elements_mode: Some("none".into()), ..Default::default() }).await.unwrap();
+        let id = obs["observation_id"].as_str().unwrap().to_string();
+        mock.state.lock().unwrap().foreground_package = "com.kakao.talk".into();
+        let pinned = AndroidAction { observation_id: Some(id), ..tap_at(100.0, 200.0) };
+        assert_eq!(c.act(&pinned).await.unwrap_err().code(), "STALE_OBSERVATION");
     }
 }
 

@@ -506,7 +506,11 @@ impl McpServer {
             }
             "pause" => {
                 let p: PauseParams = serde_json::from_value(args)?;
-                Ok((self.client.pause(p.reason), None))
+                if p.emergency.unwrap_or(false) {
+                    Ok((self.client.emergency_stop(p.reason).await, None))
+                } else {
+                    Ok((self.client.pause(p.reason), None))
+                }
             }
             "wait" => {
                 let p: WaitParams = serde_json::from_value(args)?;

@@ -233,6 +233,8 @@ pub struct BatchParams {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 pub struct PauseParams {
     pub reason: Option<String>,
+    /// Emergency stop: also stop screen recording, restore stay-awake, and require a fresh read/observe after resume.
+    pub emergency: Option<bool>,
     pub session_key: Option<String>,
 }
 

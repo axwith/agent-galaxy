@@ -473,6 +473,27 @@ impl AndroidBackend for AdbBackend {
             self.adb.screencap_png(&target, prefer_raw, cap_timeout),
         );
         let (geometry, foreground, secure_state) = (geometry?, foreground?, secure_state?);
+        // Post-capture fence (idea from lidge-jun/agent-iphone, MIT OR Apache-2.0): a secure window or a PIN /
+        // biometric prompt can appear while screencap runs, after the pre-capture check said the screen was safe.
+        // Re-read the window list once more and drop the pixels if one showed up during the capture.
+        if shot.is_ok() {
+            let post = self.shell_optional(&target, &["dumpsys", "window", "windows"], 6).await;
+            let post_secure = parse_flag_secure(&post, "");
+            let post_auth = parse_auth_state("", "", &post, "", "");
+            if (post_secure.flag_secure && !secure_state.flag_secure) || post_auth.biometric_prompt {
+                return Ok(ScreenCapture {
+                    png_bytes: Vec::new(),
+                    width: geometry.width,
+                    height: geometry.height,
+                    capture_format: "blocked_post_capture".into(),
+                    geometry,
+                    flag_secure: true,
+                    capture_blocked: true,
+                    foreground_package: foreground.primary_package,
+                    secure_windows: post_secure.secure_windows,
+                });
+            }
+        }
         match shot {
             Ok((png_bytes, w, h, fmt)) => {
                 let eff_geom = if w != geometry.width || h != geometry.height {

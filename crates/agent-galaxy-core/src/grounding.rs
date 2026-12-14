@@ -449,6 +449,10 @@ pub async fn locate_on_device(
         "ms": pt.ms,
         "element": element,
         "image_path": path.display().to_string(),
+        // Pass this as `observation_id` when tapping the point later: the tap is refused if the screen was
+        // observed again or another app came to the front in between.
+        "observation_id": obs.get("observation_id").cloned().unwrap_or(Value::Null),
+        "foreground_package": obs.get("foreground_package").cloned().unwrap_or(Value::Null),
         "note": "UI-Venus always returns a point; if `element` is null or unrelated, the target may not be on screen.",
     }))
 }
