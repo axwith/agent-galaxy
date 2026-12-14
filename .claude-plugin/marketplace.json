@@ -12,7 +12,7 @@
       "name": "agent-galaxy",
       "source": "./plugin/agent-galaxy",
       "description": "Android phone control for agents: ready check, phone connection guide, code-mode workflows, app recipes, MCP server (agent-galaxy-mcp).",
-      "version": "0.4.0",
+      "version": "0.4.1",
       "category": "productivity",
       "tags": ["android", "adb", "mcp", "phone", "automation"]
     }
