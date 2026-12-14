@@ -652,7 +652,7 @@ impl AndroidClient {
     ) -> CoreResult<Value> {
         let r = self.read_unchecked(serial, app_only, interactive_only, include_empty, include_raw, max_elements).await;
         if r.is_ok() {
-            *self.taint.lock().unwrap() = None;
+            self.set_taint(None);
         }
         r
     }
@@ -764,7 +764,7 @@ impl AndroidClient {
     ) -> CoreResult<(Value, Option<InlineImageBlock>)> {
         let r = self.observe_unchecked(opts).await;
         if r.is_ok() {
-            *self.taint.lock().unwrap() = None;
+            self.set_taint(None);
         }
         r
     }
@@ -1106,7 +1106,7 @@ impl AndroidClient {
     /// `terminate_app`, `push_file`, `dnd`).
     pub async fn act(&self, req: &AndroidAction) -> CoreResult<Value> {
         if self.remote_ep().is_none() {
-            if let Some(why) = self.taint.lock().unwrap().clone() {
+            if let Some(why) = self.taint() {
                 return Err(CoreError::with_details(
                     "SESSION_TAINTED",
                     format!("An earlier action ended with an unknown result ({why}); read or observe the screen before acting again so it is not sent twice."),
@@ -1118,15 +1118,29 @@ impl AndroidClient {
         let res = self.act_unchecked(req).await;
         if let Err(e) = &res {
             if e.outcome() == Outcome::Unknown && self.remote_ep().is_none() {
-                *self.taint.lock().unwrap() = Some(format!("{} → {}", normalize_action_name(&req.action), e.code()));
+                self.set_taint(Some(format!("{} → {}", normalize_action_name(&req.action), e.code())));
             }
         }
         res
     }
 
-    /// Whether a fresh observation is required before the next action (see `taint`).
+    /// Whether a fresh observation is required before the next action (see `taint`). Kept in the runtime dir as
+    /// well, like the pause flag, so a CLI process and the daemon see the same state.
     pub fn taint(&self) -> Option<String> {
-        self.taint.lock().unwrap().clone()
+        std::fs::read_to_string(self.runtime_dir.join("session-taint")).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+    }
+
+    fn set_taint(&self, v: Option<String>) {
+        let path = self.runtime_dir.join("session-taint");
+        match &v {
+            Some(s) => {
+                let _ = std::fs::write(&path, s);
+            }
+            None => {
+                let _ = std::fs::remove_file(&path);
+            }
+        }
+        *self.taint.lock().unwrap() = v;
     }
 
     async fn act_unchecked(&self, req: &AndroidAction) -> CoreResult<Value> {
@@ -2085,7 +2099,7 @@ impl AndroidClient {
     pub async fn emergency_stop(&self, reason: Option<String>) -> Value {
         let why = reason.unwrap_or_else(|| "emergency stop".into());
         self.policy.pause(Some(why.clone()));
-        *self.taint.lock().unwrap() = Some(format!("emergency stop: {why}"));
+        self.set_taint(Some(format!("emergency stop: {why}")));
         let rec = self.record("stop", None, None, 0.0, false).await.ok();
         let keep_awake_was_on = self.keep_awake.is_active();
         self.restore_keep_awake().await;
@@ -3087,7 +3101,7 @@ mod safety_tests {
     async fn unknown_result_taints_until_fresh_read() {
         let tmp = tempfile::tempdir().unwrap();
         let c = client(Arc::new(MockAndroidBackend::new()), tmp.path());
-        *c.taint.lock().unwrap() = Some("tap → ADB_TIMEOUT".into());
+        c.set_taint(Some("tap → ADB_TIMEOUT".into()));
         let e = c.act(&tap_at(10.0, 10.0)).await.unwrap_err();
         assert_eq!(e.code(), "SESSION_TAINTED");
         c.read(None, true, false, false, false, None).await.unwrap();
