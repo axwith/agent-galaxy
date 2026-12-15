@@ -49,11 +49,49 @@ mark("scrolled");
 if (args.shot) { android.screenshot(args.shot); mark("screenshot"); }
 
 // 작게 접힌 이전 영상 플레이어도 재생 위치 라벨을 가진다 — 탭 전에 이미 있던 라벨은 증거에서 뺀다
+// 남은 작은 플레이어는 탭을 가리고, 재생 위치 라벨이 초마다 바뀌어 아래 '탭 전 라벨' 제외를 빠져나가
+// 이전 영상이 성공 증거로 잡힌다(2026-12-15 A53 'Rust' 8회 중 3회 가짜 성공) — 탭 전에 한 번 더 닫는다
+if (closeMiniPlayer()) mark("mini_player_closed_before_tap");
 const PLAYER_RE = /구독|좋아요|공유|Subscribe|Like|Share|리믹스|Remix|\d+초 중 \d+|\d+:\d+ of \d+/;
-const beforeRead = android.read({ app_only: true });
-const labelsBefore = new Set((beforeRead.elements || []).map(e => e.label || "").filter(l => PLAYER_RE.test(l)));
-const tap = android.tapFind(args.pick || "광고가 아닌 첫 번째 영상의 썸네일 이미지");
-mark("open_video", { x: tap.grounding && tap.grounding.x, y: tap.grounding && tap.grounding.y });
+// 재생 위치는 숫자를 지워 비교한다("0분 11초 중" → "#분 #초 중")
+const norm = l => l.replace(/\d+/g, "#");
+// 결과 고르기는 트리 우선: 영상 결과 라벨에는 "- 1시간 21분 3초 -" 같은 길이가 들어 있고 광고는 "스폰서"로
+// 시작한다. 화면 인식은 큰 스폰서 광고 속 그림을 썸네일로 보고 눌러 크롬이 열렸다(2026-12-15 A53 8회 중 3회)
+const DUR = / - (\d+시간 )?(\d+분 )?\d+초 - /;
+const findResult = r => {
+  const els = r.elements || [];
+  // 검색창 아래부터 하단 메뉴(홈) 위까지가 누를 수 있는 구간이다
+  const bar = els.find(e => e.label === query && e.bounds);
+  const nav = els.find(e => e.label === "홈" && e.bounds);
+  const top = bar ? bar.bounds.y + bar.bounds.height + 20 : 260;
+  const bottom = nav ? nav.bounds.y - 20 : 2100;
+  for (const e of els) {
+    const l = e.label || "", b = e.bounds;
+    if (!e.clickable || !b || !DUR.test(l) || /^스폰서|광고|Sponsored|^Ad /.test(l)) continue;
+    // 썸네일(결과 칸 위쪽 약 60%) 중 화면에 보이는 높이가 250px 이상이어야 누른다 — 하단 메뉴 바로 위에
+    // 띠처럼 걸린 결과를 누르면 빗나갔다(2026-12-15 A53 8회 중 1회)
+    const y0 = Math.max(b.y, top), y1 = Math.min(b.y + b.height * 0.6, bottom);
+    if (y1 - y0 >= 250) return { el: e, x: Math.round(b.x + b.width / 2), y: Math.round((y0 + y1) / 2) };
+  }
+  return null;
+};
+let beforeRead = android.read({ app_only: true });
+let pick = args.pick ? null : findResult(beforeRead);
+if (!args.pick && !pick) {
+  android.swipe("up"); android.sleep(600);
+  beforeRead = android.read({ app_only: true }); pick = findResult(beforeRead);
+  mark("scrolled_for_result", { found: !!pick });
+}
+const labelsBefore = new Set((beforeRead.elements || []).map(e => norm(e.label || "")).filter(l => PLAYER_RE.test(l)));
+const pickEl = pick && pick.el;
+let tap;
+if (pick) {
+  android.tap({ x: pick.x, y: pick.y, coord_space: "pixel" });
+  tap = { grounding: { x: pick.x, y: pick.y }, title: pickEl.label.split(" - ")[0] };
+} else {
+  tap = android.tapFind(args.pick || "광고가 아닌 첫 번째 영상의 썸네일 이미지");
+}
+mark("open_video", { x: tap.grounding && tap.grounding.x, y: tap.grounding && tap.grounding.y, by: pickEl ? "tree" : "vision", title: tap.title });
 
 // 재생 화면 확인: 일반 영상은 구독·좋아요 버튼이 트리에 나온다. 쇼츠는 액티비티가 그대로이고 버튼 라벨이
 // 트리에 안 나올 수 있어(A53 2026-12-09 실측) 재생 위치 라벨("1분 23초 중 0분 44초")도 증거로 받는다
@@ -64,7 +102,7 @@ for (let i = 0; i < 15; i++) {
   android.sleep(300);
   const r = android.read({ app_only: true });
   fg = r.foreground_package || "";
-  labels = (r.elements || []).map(e => e.label || "").filter(l => PLAYER.test(l) && !labelsBefore.has(l)).slice(0, 5);
+  labels = (r.elements || []).map(e => e.label || "").filter(l => PLAYER.test(l) && !labelsBefore.has(norm(l))).slice(0, 5);
   if (labels.length) break;
 }
 const verified = fg === "com.google.android.youtube" && labels.length > 0;
