@@ -1,6 +1,6 @@
 // 유튜브 주제 검색(기간 필터) → 결과 스크롤 → 영상 열기 → 재생 화면 확인
 // @args { query: "Claude Code", period: "week"|"today"|"month"|"", scrolls: 1, pick: "설명", shot: "/path.png"|false, keep_playing: false }
-// @success 영상 화면으로 바뀜(액티비티 변경 또는 플레이어 버튼) — evidence.activity_before/after, evidence.player_labels
+// @success 검색 결과가 뜬 뒤 영상 화면의 플레이어 라벨(구독·좋아요·재생 위치)이 새로 보임 — evidence.player_labels
 const t0 = Date.now();
 const steps = [];
 const mark = (name, extra) => steps.push(Object.assign({ step: name, s: +((Date.now() - t0) / 1000).toFixed(2) }, extra || {}));
@@ -18,7 +18,8 @@ const closeMiniPlayer = () => {
   if (el) { android.tapEl(el); android.sleep(300); return true; }
   return false;
 };
-if (android.status().foreground_package === "com.google.android.youtube" && closeMiniPlayer()) mark("mini_player_closed");
+// (status() costs ~0.7 s per call; the tree read already tells which app is in front)
+if (android.read({ app_only: true }).foreground_package === "com.google.android.youtube" && closeMiniPlayer()) mark("mini_player_closed");
 android.openUri(uri);
 mark("open_search", { uri });
 
@@ -47,30 +48,31 @@ mark("scrolled");
 
 if (args.shot) { android.screenshot(args.shot); mark("screenshot"); }
 
-const before = android.status().foreground || {};
 // 작게 접힌 이전 영상 플레이어도 재생 위치 라벨을 가진다 — 탭 전에 이미 있던 라벨은 증거에서 뺀다
 const PLAYER_RE = /구독|좋아요|공유|Subscribe|Like|Share|리믹스|Remix|\d+초 중 \d+|\d+:\d+ of \d+/;
-const labelsBefore = new Set((android.read({ app_only: true }).elements || []).map(e => e.label || "").filter(l => PLAYER_RE.test(l)));
+const beforeRead = android.read({ app_only: true });
+const labelsBefore = new Set((beforeRead.elements || []).map(e => e.label || "").filter(l => PLAYER_RE.test(l)));
 const tap = android.tapFind(args.pick || "광고가 아닌 첫 번째 영상의 썸네일 이미지");
 mark("open_video", { x: tap.grounding && tap.grounding.x, y: tap.grounding && tap.grounding.y });
 
 // 재생 화면 확인: 일반 영상은 구독·좋아요 버튼이 트리에 나온다. 쇼츠는 액티비티가 그대로이고 버튼 라벨이
 // 트리에 안 나올 수 있어(A53 2026-12-09 실측) 재생 위치 라벨("1분 23초 중 0분 44초")도 증거로 받는다
 const PLAYER = /구독|좋아요|공유|Subscribe|Like|Share|리믹스|Remix|\d+초 중 \d+|\d+:\d+ of \d+/;
-let after = {}, labels = [];
+// 유튜브는 영상을 열어도 액티비티가 그대로라(쇼츠 포함) 트리 라벨만으로 판정한다 — 반복마다 status()를 부르지 않는다
+let fg = "", labels = [];
 for (let i = 0; i < 15; i++) {
-  android.sleep(400);
-  after = android.status().foreground || {};
-  labels = (android.read({ app_only: true }).elements || []).map(e => e.label || "").filter(l => PLAYER.test(l) && !labelsBefore.has(l)).slice(0, 5);
-  if (labels.length || (after.primary_activity && after.primary_activity !== before.primary_activity)) break;
+  android.sleep(300);
+  const r = android.read({ app_only: true });
+  fg = r.foreground_package || "";
+  labels = (r.elements || []).map(e => e.label || "").filter(l => PLAYER.test(l) && !labelsBefore.has(l)).slice(0, 5);
+  if (labels.length) break;
 }
-const verified = after.primary_package === "com.google.android.youtube" &&
-  (labels.length > 0 || (!!after.primary_activity && after.primary_activity !== before.primary_activity));
+const verified = fg === "com.google.android.youtube" && labels.length > 0;
 mark("player_check", { verified });
 // 재생 화면을 연 채로 두면 다음에 홈으로 나갈 때 화면 속 화면(PiP) 창이 떠서 다른 앱의 버튼을 가린다
 // (2026-12-14 A53: 스톱워치 '계속' 버튼을 덮어 탭이 빗나감) — 확인이 끝나면 일시정지, 뒤로(접기), 작은 플레이어 닫기까지 한다(뒤로만 하면 재생이 이어져 홈에서 PiP가 뜨고, 남은 작은 플레이어는 다음 검색을 막는다)
 if (args.keep_playing !== true) { android.key("media_pause"); android.back(); android.sleep(300); closeMiniPlayer(); mark("player_closed"); }
 
-  ({ ok: true, verified, evidence: { activity_before: before.primary_activity, activity_after: after.primary_activity, player_labels: labels },
+  ({ ok: true, verified, evidence: { foreground: fg, player_labels: labels },
      total_s: +((Date.now() - t0) / 1000).toFixed(2), steps });
 }

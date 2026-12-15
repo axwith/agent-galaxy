@@ -236,7 +236,13 @@ impl AdbServerRpc {
 #[derive(Debug, Clone)]
 pub struct AdbClient {
     explicit_path: Option<PathBuf>,
+    /// Last auto-resolved serial and when: every backend call (geometry, foreground, call probe, the input
+    /// itself) resolves the serial, and with USB + Wi-Fi both online that was `adb devices` + one `getprop` per
+    /// transport each time — several times per action (A53 2026-12-15). Kept for a few seconds.
+    resolved: std::sync::Arc<std::sync::Mutex<Option<(std::time::Instant, String)>>>,
 }
+
+const RESOLVE_TTL_SECS: u64 = 5;
 
 impl Default for AdbClient {
     fn default() -> Self {
@@ -246,7 +252,7 @@ impl Default for AdbClient {
 
 impl AdbClient {
     pub fn new(explicit_path: Option<PathBuf>) -> Self {
-        Self { explicit_path }
+        Self { explicit_path, resolved: Default::default() }
     }
 
     pub fn resolve_adb_path(&self) -> ProtocolResult<PathBuf> {
@@ -394,6 +400,22 @@ impl AdbClient {
                 return Ok(trimmed.to_string());
             }
         }
+        if let Some((at, s)) = self.resolved.lock().unwrap().clone() {
+            if at.elapsed() < Duration::from_secs(RESOLVE_TTL_SECS) {
+                return Ok(s);
+            }
+        }
+        let s = self.resolve_serial_uncached().await?;
+        *self.resolved.lock().unwrap() = Some((std::time::Instant::now(), s.clone()));
+        Ok(s)
+    }
+
+    /// Forget the cached serial (after a transport error the next call re-resolves).
+    pub fn forget_resolved_serial(&self) {
+        *self.resolved.lock().unwrap() = None;
+    }
+
+    async fn resolve_serial_uncached(&self) -> ProtocolResult<String> {
         let devs = self.devices().await?;
         let online: Vec<&AdbDevice> = devs.iter().filter(|d| d.is_online()).collect();
         if online.len() == 1 {
@@ -444,7 +466,9 @@ impl AdbClient {
             if physical.is_empty() { groups.iter().collect() } else { physical };
         if pool.len() == 1 {
             let mut cands = pool[0].1.clone();
-            cands.sort_by_key(|d| (d.serial.contains("._adb-tls-connect"), d.serial.clone()));
+            // Prefer USB over Wi-Fi for the same phone: each `adb shell` round trip is shorter
+            // (tree read 0.40 s vs 0.66 s, A53 2026-12-15). Then the fixed ip:port over the mDNS alias.
+            cands.sort_by_key(|d| (d.serial.contains("._adb-tls-connect"), d.serial.contains(':'), d.serial.clone()));
             return Ok(cands[0].serial.clone());
         }
         let list: Vec<&str> = online.iter().map(|d| d.serial.as_str()).collect();

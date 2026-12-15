@@ -185,6 +185,9 @@ pub struct AdbBackend {
     enable_helper_dex: bool,
     helpers: AsyncMutex<HashMap<String, HelperDexClient>>,
     rotation_snapshots: RotationSnapshots,
+    /// Screen geometry per serial for a few seconds: every swipe/scroll/tap-by-coordinate re-read it with three
+    /// sequential adb calls (~0.5 s, A53 2026-12-15). Rotation still shows up within the TTL.
+    geometry_cache: Mutex<HashMap<String, (std::time::Instant, ScreenGeometry)>>,
 }
 
 impl AdbBackend {
@@ -195,6 +198,7 @@ impl AdbBackend {
             enable_helper_dex,
             helpers: AsyncMutex::new(HashMap::new()),
             rotation_snapshots: AsyncMutex::new(HashMap::new()),
+            geometry_cache: Mutex::new(HashMap::new()),
         }
     }
 
@@ -327,18 +331,25 @@ impl AndroidBackend for AdbBackend {
 
     async fn get_geometry(&self, serial: Option<&str>) -> CoreResult<ScreenGeometry> {
         let target = self.resolve_serial(serial).await?;
-        let wm_size = self.shell_optional(&target, &["wm", "size"], 5).await;
-        let wm_density = self.shell_optional(&target, &["wm", "density"], 5).await;
-        let display_out = self
-            .shell_optional(&target, &["dumpsys", "display"], 6)
-            .await;
+        if let Some((at, g)) = self.geometry_cache.lock().unwrap().get(&target).cloned() {
+            if at.elapsed() < Duration::from_secs(3) {
+                return Ok(g);
+            }
+        }
+        let (wm_size, wm_density, display_out) = tokio::join!(
+            self.shell_optional(&target, &["wm", "size"], 5),
+            self.shell_optional(&target, &["wm", "density"], 5),
+            self.shell_optional(&target, &["dumpsys", "display"], 6),
+        );
         let ds = parse_display_state(&wm_size, &wm_density, &display_out);
-        Ok(ScreenGeometry::new(
+        let g = ScreenGeometry::new(
             ds.width.or(ds.physical_width).unwrap_or(1080),
             ds.height.or(ds.physical_height).unwrap_or(2400),
             ds.density.or(ds.physical_density).unwrap_or(420),
             ds.rotation_degrees,
-        ))
+        );
+        self.geometry_cache.lock().unwrap().insert(target, (std::time::Instant::now(), g.clone()));
+        Ok(g)
     }
 
     async fn in_call(&self, serial: Option<&str>) -> bool {
@@ -352,10 +363,10 @@ impl AndroidBackend for AdbBackend {
 
     async fn get_foreground_state(&self, serial: Option<&str>) -> CoreResult<ForegroundState> {
         let target = self.resolve_serial(serial).await?;
-        let activities_out = self
-            .shell_optional(&target, &["dumpsys", "activity", "activities"], 6)
-            .await;
-        let windows_out = self.windows_and_displays_dumpsys(&target).await;
+        let (activities_out, windows_out) = tokio::join!(
+            self.shell_optional(&target, &["dumpsys", "activity", "activities"], 6),
+            self.windows_and_displays_dumpsys(&target),
+        );
         Ok(parse_foreground_state(&activities_out, &windows_out))
     }
 
@@ -1170,6 +1181,10 @@ impl AndroidBackend for AdbBackend {
     ) -> CoreResult<Value> {
         let target = self.resolve_serial(serial).await?;
         if let Some(u) = uri {
+            // `adb shell` joins its arguments into one device-shell command line, so an unquoted `&` in the
+            // URI backgrounds `am start` and the shell can exit before it runs: the link is ignored at random
+            // (YouTube `...?search_query=x&sp=...`, A53 2026-12-15). Single-quote it for the device shell.
+            let quoted = format!("'{}'", u.replace('\'', "'\\''"));
             self.adb
                 .shell(
                     &target,
@@ -1180,7 +1195,7 @@ impl AndroidBackend for AdbBackend {
                         "-a",
                         "android.intent.action.VIEW",
                         "-d",
-                        u,
+                        &quoted,
                     ],
                     Duration::from_secs(12),
                 )

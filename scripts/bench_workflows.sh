@@ -3,8 +3,8 @@
 # usage: [ANDROID_SERIAL=<serial>] [AGENT_GALAXY_GROUNDING_MODEL=accurate] scripts/bench_workflows.sh <label> [N]
 # writes ${OUT_DIR:-/tmp}/bench-<label>.jsonl and prints per-workflow medians
 REPO=$(cd "$(dirname "$0")/.." && pwd)
-export AGENT_GALAXY_GROUNDING_MODEL=${AGENT_GALAXY_GROUNDING_MODEL:-accurate}
-agent-galaxy grounding stop >/dev/null 2>&1; agent-galaxy daemon stop >/dev/null 2>&1; sleep 1
+[ -n "$AGENT_GALAXY_GROUNDING_MODEL" ] && export AGENT_GALAXY_GROUNDING_MODEL
+agent-galaxy daemon stop >/dev/null 2>&1; sleep 1
 N=${2:-3}; OUT=${OUT_DIR:-/tmp}/bench-$1.jsonl; : > "$OUT"
 for i in $(seq 1 $N); do
   for w in youtube-search stopwatch settings-android-version clock-world-list; do
