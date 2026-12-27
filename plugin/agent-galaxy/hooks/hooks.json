@@ -2,13 +2,15 @@
   "hooks": {
     "PostToolUse": [
       {
-        "matcher": "^Bash$|^mcp__.*agent-galaxy.*$",
+        "matcher": "^mcp__.*agent-galaxy.*$",
         "hooks": [
-          {
-            "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/codemode_nudge.py\"",
-            "timeout": 5
-          }
+          { "type": "command", "command": "python3 -I -S \"${CLAUDE_PLUGIN_ROOT}/hooks/codemode_nudge.py\"", "timeout": 5 }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "command", "if": "Bash(*agent-galaxy*)", "command": "python3 -I -S \"${CLAUDE_PLUGIN_ROOT}/hooks/codemode_nudge.py\"", "timeout": 5 }
         ]
       }
     ]
